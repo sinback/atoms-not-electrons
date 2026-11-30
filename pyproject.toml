@@ -18,7 +18,9 @@ line-length = 110
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "PLW"]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "PLW",
+    "PLC0415",  # imports inside functions; see CLAUDE.md, "Imports go at the top"
+]
 
 [tool.ruff.lint.per-file-ignores]
 # vulture's allowlist is a list of bare names by design.

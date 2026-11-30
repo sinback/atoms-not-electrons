@@ -39,4 +39,9 @@ Guardrails enforce this in layers (README, "Guardrails", has details): `permissi
   - store sequences as `tuple`s, and return mappings as read-only `types.MappingProxyType` views (callers who need `Counter` methods can wrap the value with `Counter(...)`)
   - don't return a mutable object from a `cached_property` on a frozen class
   - test it: assert that writing to the value raises `TypeError` (see `tests/test_parser.py`, "immutability")
+- **Imports go at the top of the module.** Don't silence E402 (import not at top) or PLC0415 (import inside a function) to make a misplaced import pass lint. Move the import. The only exception is a coherent, written justification, such as:
+  - a deliberately lazy import, for performance (a heavy module only one rarely used path needs) or availability (an optional dependency that may not be installed)
+  - an import that must follow setup code, like the `sys.path` bootstrap that lets `guardrails/*.py` run as hook scripts (ruff already allows that pattern without a `noqa`)
+
+  Write the reason on the same line: `# noqa: E402  # justification: <why>`. `tests/test_lint_policy.py` fails on any unjustified `noqa` for these rules. "The test needed it" or "it was quicker" doesn't count.
 - **STORYTELLING.md:** after each milestone (or a notable lesson), add an entry. Evaluators read it to follow our reasoning.
