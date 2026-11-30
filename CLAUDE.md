@@ -24,6 +24,11 @@ Guardrails enforce this in layers (README, "Guardrails", has details): `permissi
 
 - **Branches:** name them for what they do: `feat/...`, `fix/...`, `chore/...`, `docs/...`, `test/...`. One topic per branch and PR.
 - **PRs:** the user reviews and merges. Never merge, and never approve, a PR yourself.
+- **History: rebase in private, merge in public.** While a branch is unmerged, it's a draft, so keep its history clean and meaningful.
+  - Respond to code review by **amending or rebasing**, never by stacking "fix typo in previous commit"-style commits. Use `git commit --amend` for the latest commit; for an older one, use `git commit --fixup=<sha>` then `GIT_SEQUENCE_EDITOR=: git rebase -i --autosquash origin/main` (non-interactive, which works for agents).
+  - Then update the branch with `git push --force-with-lease`. Never use plain `--force`.
+  - Each commit should stand on its own: tests pass, and the message says what it did and why.
+  - Never rewrite public history: `main`, anything already merged, or a branch someone else is working on.
 - **Invalid worklist fixtures** (`worklists/invalid/`): consult the user before adding or changing one. Each must break exactly one rule (see that directory's README).
 - **Tests:** `python3 -m pytest`. Lint/format: `ruff check . && ruff format --check .`
 - **STORYTELLING.md:** after each milestone (or a notable lesson), add an entry. Evaluators read it to follow our reasoning.
