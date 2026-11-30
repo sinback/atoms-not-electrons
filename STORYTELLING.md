@@ -60,3 +60,26 @@ Before writing a parser, sinback hand-sketched invalid worklists the parser woul
 **Review found a hole in "immutable".** The model is made of frozen dataclasses, but `frozen=True` only freezes the *fields*. The cached views (`pallets_by_sku`, `total_demand`, `Order.demand`) returned plain `dict` and `Counter` objects, shared by every caller, and an interpreter session showed that `wl.pallets_by_sku[0] = ()` silently changed a supposedly frozen worklist. In a solver, that kind of bug corrupts state far from where it happens. The caches now return read-only `MappingProxyType` views, a test asserts that writes raise, and CLAUDE.md now warns future agents that freezing is shallow.
 
 **A finding about the input itself.** The spec says total demand for *each* SKU "comfortably exceeds what one pallet holds". In the real data, **13 of 100 SKUs need less than one pallet's worth in total**, so they never need replenishing. At the other extreme, SKU 0 alone accounts for 7,824 of the 64,506 units ordered, about 37 pallets' worth. Replenishment is a high-runner problem, which matters for the solver. A test pins these numbers, so the solver can rely on them.
+
+---
+
+## Interlude: keeping dead code out
+
+**Prompt:** parsers tend to collect error types nobody raises anymore. Could we make that impossible here?
+
+**The interesting part is that no single tool can.** Branch coverage can't see an unused exception class: its body runs at import, so it always looks covered. vulture can't either, because a class referenced anywhere (even only by its own test) isn't "unused" to it. So we use three checks, each covering the others' blind spots:
+
+1. **`tests/test_error_registry.py`** reads the code's AST and requires every concrete `WorklistError` subclass to be raised in `src/` *and* asserted in a test. We proved it works by planting a `DeadError`; both checks failed.
+2. **Branch coverage** (`pytest --cov`, `fail_under = 95`) catches code no test runs.
+3. **vulture** at 60% confidence, scanning only `src/` and `guardrails/` (not tests, so code used only by its own test still gets flagged). The five things it flagged were all false positives, now in a small allowlist where each entry names its real user. A planted dead function got flagged.
+
+**What the tools found on day one** was more useful than the policy itself:
+
+- *Two dead branches in code we'd just written.* `_Source.error()` handled "this line doesn't exist", but nothing ever calls it that way (end-of-file errors are built separately), so we simplified it. The CLI's `if args.command == "parse"` could never be false, because argparse requires a subcommand. We replaced it with argparse's `set_defaults(func=...)` dispatch, which also makes room for future `simulate` and `viz` commands.
+- *Real test gaps in the guardrails.* The PR check's GitHub API pagination and its `main()` were never exercised (43% covered), nor were the lock's fallbacks for machines without `chattr` (macOS). Those tests now use fakes for the network and the missing binaries.
+- *Untested edge cases in the Bash hook:* commands that start or end with a separator (`; rm …`, `ls;`), and a lone `sudo`. They're now in the block and allow lists.
+- *A process gap.* CLAUDE.md told agents to run ruff, but CI never did. Now it does.
+
+Branch coverage went from 89% to 100%. We set the threshold at 95%, not 100%. It's a floor that catches regressions, not a target that rewards writing tests just to touch lines; the solver's heuristics will have branches worth judging case by case.
+
+**What we'd do next: one check that answers the real question.** All three checks approximate the question that matters: *can running code actually raise this error?* The registry test only proves that a reference like `errors.X` exists somewhere in `src/`, and that reference could sit in an unreachable branch. Answered directly, the question needs one tool, not three. The most promising route is dynamic. Python 3.12's `sys.monitoring` can report every exception raised while code runs, so a small pytest plugin could record each `WorklistError` subclass raised during the full test run and fail if any concrete class never appears. That collapses "raised in src" and "asserted in a test" into the stronger "actually raised by a test". The static alternative, reachability from entry points over a call graph, is harder to make sound in Python: dynamic dispatch, `getattr`, and our own habit of passing error classes into `_Source.error(...)` all defeat naive call graphs. We stopped here because three cheap checks already cover the take-home. In a larger codebase with many contributors (or many agents, who like to generate speculative error classes "for completeness"), the dynamic check is the one we'd build first.

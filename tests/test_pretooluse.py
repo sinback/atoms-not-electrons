@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import subprocess
 import sys
@@ -9,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from guardrails import pretooluse
 from guardrails.pretooluse import evaluate
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -117,6 +119,9 @@ BLOCKED_COMMANDS = [
     "cat <<EOF\nharmless\nEOF\nrm PROJECT_INSTRUCTIONS.md",
     # A multi-line quoted string followed by a real write on the next line.
     "python3 -c 'print(1)\nprint(2)'\nrm PROJECT_INSTRUCTIONS.md",
+    # Separators at the edges of a command or segment.
+    "; rm PROJECT_INSTRUCTIONS.md",
+    "(rm PROJECT_INSTRUCTIONS.md)",
 ]
 
 ALLOWED_COMMANDS = [
@@ -140,6 +145,9 @@ ALLOWED_COMMANDS = [
     'git commit -m "parser: don\'t choke on BIG_ORDER.txt\n\nIt has no trailing newline."',
     "git commit -q -F - <<'EOF'\nfix: don't rm PROJECT_INSTRUCTIONS.md (we won't)\nEOF",
     "cat <<-EOF\n\tit's fine to mention worklists/BIG_ORDER.txt here\n\tEOF",
+    "ls;",
+    "sudo",
+    "cp -r -v",
 ]
 
 
@@ -197,3 +205,21 @@ def test_hook_script_fails_loudly_on_garbage_input() -> None:
         check=False,
     )
     assert result.returncode != 0
+
+
+def test_main_in_process(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """Same as the subprocess tests, but in-process so coverage sees main()."""
+    deny = {
+        "tool_name": "Bash",
+        "tool_input": {"command": "rm worklists/BIG_ORDER.txt"},
+        "cwd": str(REPO_ROOT),
+    }
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(deny)))
+    assert pretooluse.main() == 0
+    assert json.loads(capsys.readouterr().out)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+    monkeypatch.setattr(
+        "sys.stdin", io.StringIO(json.dumps({"tool_name": "Bash", "tool_input": {"command": "ls"}}))
+    )
+    assert pretooluse.main() == 0
+    assert capsys.readouterr().out == ""

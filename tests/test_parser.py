@@ -10,7 +10,14 @@ import pytest
 from warehouse import errors
 from warehouse.__main__ import main
 from warehouse.model import Grid, Position
-from warehouse.parser import _Reader, _Source, dump_worklist, load_worklist, parse_worklist
+from warehouse.parser import (
+    _Reader,
+    _Source,
+    dump_worklist,
+    load_worklist,
+    parse_worklist,
+    summarize,
+)
 
 REPO = Path(__file__).resolve().parents[1]
 BIG_ORDER = REPO / "worklists/BIG_ORDER.txt"
@@ -330,3 +337,26 @@ def test_read_only_mappings_still_compare_and_convert(big) -> None:
     order = parse(minimal(L8="0 0")).orders[0]
     assert order.demand == {0: 2}
     assert Counter(big.total_demand).most_common(1)[0][0] == 0
+
+
+def test_str_of_an_error_is_its_rendering() -> None:
+    with pytest.raises(errors.WorklistError) as info:
+        parse(minimal(L2="60 5"))
+    assert str(info.value) == info.value.render()
+
+
+def test_pallet_sku_when_no_skus_are_defined() -> None:
+    with pytest.raises(errors.UnknownSku) as info:
+        parse("1\n5 5\n0\n1\n10 10 0\n0\n")
+    assert "no SKUs are defined" in info.value.message
+
+
+def test_summary_of_a_worklist_without_orders() -> None:
+    summary = summarize(parse("1\n5 5\n0\n0\n0\n"))
+    assert "orders:  0" in summary and "busiest" not in summary
+
+
+def test_cli_requires_a_command(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as info:
+        main([])
+    assert info.value.code == 2

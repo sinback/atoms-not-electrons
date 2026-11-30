@@ -30,7 +30,11 @@ Guardrails enforce this in layers (README, "Guardrails", has details): `permissi
   - Each commit should stand on its own: tests pass, and the message says what it did and why.
   - Never rewrite public history: `main`, anything already merged, or a branch someone else is working on.
 - **Invalid worklist fixtures** (`worklists/invalid/`): consult the user before adding or changing one. Each must break exactly one rule (see that directory's README).
-- **Tests:** `python3 -m pytest`. Lint/format: `ruff check . && ruff format --check .`
+- **Checks** (CI runs all of these; run them before pushing):
+  - `ruff check . && ruff format --check .`
+  - `python3 -m pytest --cov`: tests plus branch coverage, which fails below the `fail_under` in pyproject.toml
+  - `vulture`: dead code in `src/` and `guardrails/`. If it flags something that really is used, add it to `vulture_allowlist.py` with a comment naming the user, or delete the code.
+- **No dead error types:** every concrete `WorklistError` must be raised in `src/` and asserted in a test (`tests/test_error_registry.py` enforces this). When you add an error class, add the code that raises it and a test for it in the same commit.
 - **`frozen=True` is shallow.** A frozen dataclass stops you reassigning its fields, but a field (or `cached_property`) that holds a `list`, `dict`, `set` or `Counter` can still be mutated in place by anyone holding a reference, and a cached value is shared by every caller. In a model that's meant to be immutable:
   - store sequences as `tuple`s, and return mappings as read-only `types.MappingProxyType` views (callers who need `Counter` methods can wrap the value with `Counter(...)`)
   - don't return a mutable object from a `cached_property` on a frozen class

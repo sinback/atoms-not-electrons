@@ -35,10 +35,19 @@ The parser runs in two phases with separate error families: **syntax** (`Worklis
 ## Development
 
 ```bash
-python3 -m pip install pytest hypothesis   # Python 3.12+
-python3 -m pytest
-ruff check . && ruff format --check .
+python3 -m pip install pytest hypothesis pytest-cov vulture ruff   # Python 3.12+
+ruff check . && ruff format --check .   # lint and format
+python3 -m pytest --cov                 # tests + branch coverage (fails under the pyproject threshold)
+vulture                                 # dead code; justified exceptions live in vulture_allowlist.py
 ```
+
+Three checks keep dead code out, because each catches what the others can't:
+
+| Check | Catches | Can't catch |
+|---|---|---|
+| Branch coverage | Lines and branches no test runs | An unused exception class (its body runs at import, so it looks covered) |
+| vulture | Functions, classes and attributes nothing references | A class referenced somewhere but never actually raised |
+| `tests/test_error_registry.py` | An error type that's never raised in `src/`, or never asserted in a test | Anything outside the error types |
 
 ## Guardrails
 

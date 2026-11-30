@@ -9,6 +9,7 @@ permissions:
   contents: read
 
 jobs:
+  # The job id `tests` is a required status check in the main ruleset: don't rename it.
   tests:
     runs-on: ubuntu-latest
     steps:
@@ -18,7 +19,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: python -m pip install pytest hypothesis
-      - run: python -m pytest
+      - run: python -m pip install pytest hypothesis pytest-cov vulture ruff
+      - name: Lint and format
+        run: ruff check . && ruff format --check .
+      - name: Tests with branch coverage (fails under the threshold in pyproject.toml)
+        run: python -m pytest --cov
+      - name: Dead code
+        run: vulture
+      # Error types nobody raises or tests are caught by tests/test_error_registry.py, in the run above.
       # Belt and suspenders: verify pins with the system tool too, independently of our Python.
       - run: grep -v '^#' .github/protected-files.sha256 | sha256sum --check --strict
