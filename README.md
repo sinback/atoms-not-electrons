@@ -48,6 +48,8 @@ A workflow alone can't block a merge; a **ruleset** has to require it. In **Sett
 4. Enable **Require a pull request before merging** (0 approvals is fine for a solo repo). This stops direct pushes from skipping the checks.
 5. Enable **Require status checks to pass** and add `protected-files` and `tests`.
 
+6. **Allow `pull_request_target` (public repos only).** From **2 Dec 2026**, GitHub blocks `pull_request_target` by default on public repositories that have no Actions event policy. Without a policy, `protected-files` would stop running and the required check could never pass. In **Settings → Actions → Policies**, create a policy: *Enforcement* Active, *Target workflows* only `protected-files` (so `ci` is untouched), and under **Restrict events** an allowlist of just `pull_request_target`, the only event that workflow uses. If someone later adds another trigger to `protected-files.yml`, update the policy too, or the new trigger will be blocked. (A policy targeting all workflows would need `push` and `pull_request` allowed as well, or `ci` would break.) Until then the warning is "evaluate mode" and runs continue; policy insights show what would be blocked. Docs: <https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target>.
+
 `protected-files` only starts running once its workflow is on `main` (a `pull_request_target` property), so it first appears on the PR *after* the one that adds it.
 
 ### Changing a protected file on purpose (humans only)

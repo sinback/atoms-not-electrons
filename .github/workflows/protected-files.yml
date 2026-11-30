@@ -3,6 +3,8 @@ name: protected-files
 # pull_request_target runs this workflow, and the checkout below, from the
 # BASE branch, so a PR cannot edit its way past the check. We never check out
 # or run the PR's code; the script only asks the GitHub API which paths changed.
+# On public repos GitHub blocks pull_request_target by default from 2026-12-02,
+# so an Actions policy must explicitly allow it (README, "One-time GitHub setup").
 on:
   pull_request_target:
     types: [opened, synchronize, reopened, edited]
@@ -15,7 +17,14 @@ jobs:
   protected-files:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # IMPORTANT: this checkout must always get `main` (the default branch).
+      # Never add `ref:` or `repository:` pointing at the PR's head or merge
+      # commit, and never run anything from the PR. Under pull_request_target
+      # this job has a token and secrets, so running PR code here would hand
+      # them to whoever opened the PR (a "pwn request"). Anyone changing this
+      # workflow or touching Actions: read
+      # https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Fail if the PR touches protected files or guardrails
