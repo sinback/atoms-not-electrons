@@ -33,6 +33,7 @@ Guardrails enforce this in layers (README, "Guardrails", has details): `permissi
   - Never edit `original.mjs`. It's the verbatim third-party code; a test re-hashes it.
   - `testbench.mjs` must stay behaviorally identical to it (`node --test vendor/ti-testbench/*.test.mjs` proves this). Don't "fix" its known gaps there; they're documented in that directory's README, and our own simulator handles them strictly instead.
   - Our initial submission won't rely on the gaps: we report them instead, in the spirit of the instructions' closing line, "Play fair." Don't build a solution that depends on them unless the user decides otherwise.
+  - If an "Upstream testbench changed" issue is open, our vendored copy may no longer match the referee: tell the user before relying on the reference validator.
   - Don't send anything to the testbench's server yourself; submitting is the user's call. Score locally instead: `node vendor/ti-testbench/cli.mjs`.
 - **Invalid worklist fixtures** (`worklists/invalid/`): consult the user before adding or changing one. Each must break exactly one rule (see that directory's README).
 - **Checks** (CI runs all of these; run them before pushing):
