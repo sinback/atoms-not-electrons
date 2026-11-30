@@ -1,0 +1,48 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(/PROJECT_INSTRUCTIONS.md)",
+      "Edit(/worklists/BIG_ORDER.txt)",
+      "Edit(/.github/protected-files.sha256)"
+    ]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "args": ["${CLAUDE_PROJECT_DIR}/guardrails/lock.py"],
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "args": ["${CLAUDE_PROJECT_DIR}/guardrails/pretooluse.py"],
+            "timeout": 15,
+            "onFailure": "block"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "args": ["${CLAUDE_PROJECT_DIR}/guardrails/pretooluse.py"],
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

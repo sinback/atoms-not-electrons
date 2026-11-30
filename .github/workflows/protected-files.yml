@@ -1,0 +1,25 @@
+name: protected-files
+
+# pull_request_target runs this workflow, and the checkout below, from the
+# BASE branch, so a PR cannot edit its way past the check. We never check out
+# or run the PR's code; the script only asks the GitHub API which paths changed.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  protected-files:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fail if the PR touches protected files or guardrails
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: python3 guardrails/pr_check.py

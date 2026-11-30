@@ -1,1 +1,55 @@
-TODO Claude: Write and maintain a real README for what we're doing here.
+# atoms not electrons 🤖📦
+
+A planner for a fleet of warehouse robots, written for [Tutor Intelligence](https://tutorintelligence.com)'s take-home challenge. Five robots on a 60×40 grid must fulfill 1,000 orders as fast as possible, picking items from pallets, delivering orders at the top row, and dragging empty pallets to the bottom row to refill. The score is the total number of timesteps. The full problem statement is [`PROJECT_INSTRUCTIONS.md`](PROJECT_INSTRUCTIONS.md).
+
+> **Status:** Milestone 0 (repository guardrails) is done. Next up: the worklist parser. See [`MILESTONES.md`](MILESTONES.md), and [`STORYTELLING.md`](STORYTELLING.md) for the reasoning behind each step.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `PROJECT_INSTRUCTIONS.md` | The challenge, verbatim. **Protected.** |
+| `worklists/BIG_ORDER.txt` | The input we're solving. **Protected.** |
+| `worklists/invalid/` | Single-fault malformed worklists for parser tests (see its README) |
+| `guardrails/` | Stdlib-only code that keeps the protected files intact |
+| `tests/` | pytest suite |
+
+## Development
+
+```bash
+python3 -m pip install pytest   # Python 3.12+
+python3 -m pytest
+ruff check . && ruff format --check .
+```
+
+## Guardrails
+
+AI agents do much of the work in this repo, so the problem statement and its input are protected against accidental (or overeager) edits. Each layer catches what the one before it can miss:
+
+| # | Layer | Where | What it stops |
+|---|---|---|---|
+| 1 | Instructions | `CLAUDE.md` | Well-behaved agents, who are told what's protected and why |
+| 2 | Permission rules + PreToolUse hook | `.claude/settings.json`, `guardrails/pretooluse.py` | Edit/Write/NotebookEdit on protected paths (checked exactly, after resolving symlinks), plus Bash commands that would write them: redirects, `sed -i`, `rm -r` on a parent directory, globs, `bash -c '...'`, and more. Blocked calls tell the agent why. File tools fail closed if the hook crashes. |
+| 3 | Immutable files | `guardrails/lock.py` (SessionStart hook) | Anything that gets past layer 2, like a script opening the file itself. Uses `chattr +i`, because cloud sessions run as **root**, which ignores `chmod`; falls back to `chmod a-w` elsewhere. |
+| 4 | Checksum test | `.github/protected-files.sha256`, `tests/test_protected_files.py`, `ci.yml` | Any change at all, caught locally and in CI |
+| 5 | Required PR check | `.github/workflows/protected-files.yml`, `guardrails/pr_check.py` | **Merging.** Fails any PR that modifies, deletes or renames a protected file, or touches the guardrails themselves. |
+
+Layer 5 runs on `pull_request_target`, so GitHub runs the workflow and script **from the base branch**. A PR can't disable the check by editing it. The job never checks out or runs PR code; it only asks the API which paths changed.
+
+The manifest `.github/protected-files.sha256` is the single source of truth: every layer reads the protected-file list from it, and `sha256sum --check` understands it directly.
+
+### One-time GitHub setup (repo admin)
+
+A workflow alone can't block a merge; a **ruleset** has to require it. In **Settings → Rules → Rulesets → New branch ruleset**:
+
+1. **Target:** the default branch (`main`). **Enforcement:** Active.
+2. **Bypass list:** add *Repository admin*, set to *For pull requests only*. This is the deliberate override for PRs that legitimately change the guardrails.
+3. Enable **Restrict deletions** and **Block force pushes**.
+4. Enable **Require a pull request before merging** (0 approvals is fine for a solo repo). This stops direct pushes from skipping the checks.
+5. Enable **Require status checks to pass** and add `protected-files` and `tests`.
+
+`protected-files` only starts running once its workflow is on `main` (a `pull_request_target` property), so it first appears on the PR *after* the one that adds it.
+
+### Changing a protected file on purpose (humans only)
+
+Update the file, regenerate its pin (`sha256sum PROJECT_INSTRUCTIONS.md worklists/BIG_ORDER.txt`, then paste the results into the manifest), and merge with the admin bypass. In a session where the files are locked, run `python3 guardrails/lock.py --unlock` yourself first; the hook refuses to let an agent run it.
