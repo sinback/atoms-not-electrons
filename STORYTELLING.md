@@ -36,3 +36,29 @@ Before writing a parser, sinback hand-sketched invalid worklists the parser woul
 **Two Actions warnings, two different kinds of fix.** GitHub flagged our workflows with a Node 20 deprecation and a `pull_request_target` policy notice. The Node one is a code change: `actions/checkout` and `actions/setup-python` moved to v7, and we checked each tag's `action.yml` says `node24` rather than trusting a changelog. The policy one is *not* a code change. From 2 Dec 2026, public repos without an Actions event policy get `pull_request_target` blocked by default. We could dodge it by switching to `pull_request`, but that reopens the hole layer 5 exists to close (a PR could edit the check that judges it). So the workflow stays, and the repo admin adds a policy that explicitly allows the event. That's a settings change an agent shouldn't make, so it's documented in the README setup list instead.
 
 **Known limits, stated honestly:** the Bash check is a heuristic; an agent determined to write via `python -c "open(...)"` gets past layer 2. Layer 3 stops that in practice, and layers 4–5 make sure it can't land. GitHub can't tell the user's agent from the user when they share credentials, so the final human gate is that agents here never merge.
+
+---
+
+## Milestone 1: a parser that says *why*
+
+**Goal:** turn worklist text into an immutable model (`Worklist`, `Robot`, `Pallet`, `Order`) and reject bad input with errors precise enough to test against.
+
+**Design choices:**
+
+- **Two phases, two error families.** Phase 1 reads the text: truncation, blank lines inside the worklist, non-integers, wrong field counts, leftover content. Phase 2 checks the warehouse rules: robots exist, everything is on the grid, pallets start outside the zone rows, nothing overlaps, every SKU referenced is defined and stocked. Every error is its own class with a stable code, a line and a column, rendered like a compiler diagnostic with the bad token underlined. Tests assert the exact class and location, which is what the one-fault fixtures were built for.
+- **No grammar library.** The format is count-prefixed ("read N, then N lines"), which context-free grammar tools handle awkwardly. A short recursive-descent reader over a line cursor is clearer, and it records each entity's source line for the validation phase.
+- **Leniency decided on purpose, not by accident.** Accepted: CRLF, extra whitespace, blank lines before the first line or after the last, a missing final newline (`BIG_ORDER.txt` has none). Rejected: signs, decimals, the `#` annotations from the spec's format description (which aren't real syntax), and blank lines *inside* the worklist. Those get their own error, `BlankLine`, because a blank line there is ambiguous: it may mean a line was deleted by accident. Error line numbers are always the file's real ones; skipping blank lines at either end never renumbers anything.
+- **Integers before field counts.** A line like `# robots` reports "not an integer", not "wrong number of fields". The first draft got this backwards, and a test caught it.
+- **One rule we added.** An order for a SKU that's defined but has no pallet can never be fulfilled, so it's a validation error (`NoPalletForSku`), not something a solver discovers hours later.
+
+**Testing:**
+
+- *Spec conformance:* `BIG_ORDER.txt` must match every number the spec promises: 5 robots, 100 SKUs, 240 pallets split 5×1 / 50×2 / 45×3, capacities 80–300, orders of 30–100 items.
+- *Fixtures:* each invalid fixture must fail with the error type and line its README documents, and adding a fixture without an expectation fails the suite.
+- *Round trip:* `dump_worklist(parse(BIG_ORDER))` reproduces the file byte for byte (plus a final newline).
+- *Properties (Hypothesis):* random valid warehouses round-trip, and single-fault mutations (a robot pushed off the grid, a pallet moved into a zone row, an undefined SKU appended to an order, two robots stacked, truncation anywhere) each produce exactly the expected error on exactly the expected line.
+- *Mutation check:* disabling the zone, collision or no-robots rule turns tests red.
+
+**Review found a hole in "immutable".** The model is made of frozen dataclasses, but `frozen=True` only freezes the *fields*. The cached views (`pallets_by_sku`, `total_demand`, `Order.demand`) returned plain `dict` and `Counter` objects, shared by every caller, and an interpreter session showed that `wl.pallets_by_sku[0] = ()` silently changed a supposedly frozen worklist. In a solver, that kind of bug corrupts state far from where it happens. The caches now return read-only `MappingProxyType` views, a test asserts that writes raise, and CLAUDE.md now warns future agents that freezing is shallow.
+
+**A finding about the input itself.** The spec says total demand for *each* SKU "comfortably exceeds what one pallet holds". In the real data, **13 of 100 SKUs need less than one pallet's worth in total**, so they never need replenishing. At the other extreme, SKU 0 alone accounts for 7,824 of the 64,506 units ordered, about 37 pallets' worth. Replenishment is a high-runner problem, which matters for the solver. A test pins these numbers, so the solver can rely on them.

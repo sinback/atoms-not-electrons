@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - run: python -m pip install pytest
+      - run: python -m pip install pytest hypothesis
       - run: python -m pytest
       # Belt and suspenders: verify pins with the system tool too, independently of our Python.
       - run: grep -v '^#' .github/protected-files.sha256 | sha256sum --check --strict
