@@ -2,7 +2,7 @@
 
 A planner for a fleet of warehouse robots, written for [Tutor Intelligence](https://tutorintelligence.com)'s take-home challenge. Five robots on a 60×40 grid must fulfill 1,000 orders as fast as possible, picking items from pallets, delivering orders at the top row, and dragging empty pallets to the bottom row to refill. The score is the total number of timesteps. The full problem statement is [`PROJECT_INSTRUCTIONS.md`](PROJECT_INSTRUCTIONS.md).
 
-> **Status:** Milestone 0 (repository guardrails) is done. Next up: the worklist parser. See [`MILESTONES.md`](MILESTONES.md), and [`STORYTELLING.md`](STORYTELLING.md) for the reasoning behind each step.
+> **Status:** Milestones 0 (repository guardrails) and 1 (worklist parser) are done. See [`MILESTONES.md`](MILESTONES.md), and [`STORYTELLING.md`](STORYTELLING.md) for the reasoning behind each step.
 
 ## Layout
 
@@ -11,13 +11,31 @@ A planner for a fleet of warehouse robots, written for [Tutor Intelligence](http
 | `PROJECT_INSTRUCTIONS.md` | The challenge, verbatim. **Protected.** |
 | `worklists/BIG_ORDER.txt` | The input we're solving. **Protected.** |
 | `worklists/invalid/` | Single-fault malformed worklists for parser tests (see its README) |
+| `src/warehouse/` | The planner package: domain model, worklist parser, CLI |
 | `guardrails/` | Stdlib-only code that keeps the protected files intact |
-| `tests/` | pytest suite |
+| `tests/` | pytest suite, including Hypothesis property tests |
+
+## Usage
+
+```bash
+PYTHONPATH=src python3 -m warehouse parse worklists/BIG_ORDER.txt
+```
+
+A valid worklist prints a summary. An invalid one prints a compiler-style diagnostic and exits 1:
+
+```
+worklists/invalid/1.txt:2:1: error[out-of-bounds]: robot 0 starts at (1000, 1000), outside the 60x40 grid
+  |
+2 | 1000 1000
+  | ^^^^ x must be in 0..59
+```
+
+The parser runs in two phases with separate error families: **syntax** (`WorklistSyntaxError`: truncation, blank lines inside the worklist, non-integers, wrong field counts, leftover content) and **validation** (`WorklistValidationError`: no robots, off-grid positions, pallets in a zone row, collisions, undefined or unstocked SKUs). Each error carries its exact line and column, so tests can assert *why* a worklist failed, not just *that* it failed.
 
 ## Development
 
 ```bash
-python3 -m pip install pytest   # Python 3.12+
+python3 -m pip install pytest hypothesis   # Python 3.12+
 python3 -m pytest
 ruff check . && ruff format --check .
 ```
