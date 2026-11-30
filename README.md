@@ -12,6 +12,7 @@ A planner for a fleet of warehouse robots, written for [Tutor Intelligence](http
 | `worklists/BIG_ORDER.txt` | The input we're solving. **Protected.** |
 | `worklists/invalid/` | Single-fault malformed worklists for parser tests (see its README) |
 | `src/warehouse/` | The planner package: domain model, worklist parser, CLI |
+| `vendor/ti-testbench/` | The official testbench's rules engine (verbatim, plus a readable port proven equivalent), used as our reference validator. Its README documents the rules as the referee enforces them. |
 | `guardrails/` | Stdlib-only code that keeps the protected files intact |
 | `tests/` | pytest suite, including Hypothesis property tests |
 
@@ -31,6 +32,14 @@ worklists/invalid/1.txt:2:1: error[out-of-bounds]: robot 0 starts at (1000, 1000
 ```
 
 The parser runs in two phases with separate error families: **syntax** (`WorklistSyntaxError`: truncation, blank lines inside the worklist, non-integers, wrong field counts, leftover content) and **validation** (`WorklistValidationError`: no robots, off-grid positions, pallets in a zone row, collisions, undefined or unstocked SKUs). Each error carries its exact line and column, so tests can assert *why* a worklist failed, not just *that* it failed.
+
+### Scoring a solution locally
+
+The official testbench validates in the browser, so we vendored its rules engine and can score any solution file the same way it would, without contacting their server (Node 20+, no npm dependencies):
+
+```bash
+node vendor/ti-testbench/cli.mjs solution.txt   # prints {completed, score, error, ...}
+```
 
 ## Development
 

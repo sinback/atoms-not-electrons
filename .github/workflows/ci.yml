@@ -26,6 +26,8 @@ jobs:
         run: python -m pytest --cov
       - name: Dead code
         run: vulture
+      - name: Reference validator (vendored testbench engine; Node is preinstalled on the runner)
+        run: node --test vendor/ti-testbench/*.test.mjs
       # Error types nobody raises or tests are caught by tests/test_error_registry.py, in the run above.
       # Belt and suspenders: verify pins with the system tool too, independently of our Python.
       - run: grep -v '^#' .github/protected-files.sha256 | sha256sum --check --strict
