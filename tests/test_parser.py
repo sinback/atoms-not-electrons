@@ -90,6 +90,7 @@ EXPECTED_FIXTURE_ERRORS = {
     "1.txt": (errors.OutOfBounds, 2),
     "2.txt": (errors.UnknownSku, 8),
     "3.txt": (errors.Collision, 3),
+    "4.txt": (errors.BlankLine, 3),
 }
 
 
