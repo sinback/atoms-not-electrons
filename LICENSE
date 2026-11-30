@@ -1,0 +1,56 @@
+Copyright (c) 2026 Sara Sinback. All rights reserved.
+
+This repository is a take-home submission for Tutor Intelligence. It is
+published publicly for convenience of working (for example, GitHub Actions),
+not as open-source software. No open-source license applies.
+
+1. Scope
+
+   This license covers only the original work in this repository that was
+   written by the copyright holder (the "Work"). It does NOT cover:
+
+   a. Material provided by Tutor Intelligence as the assignment, including
+      PROJECT_INSTRUCTIONS.md and worklists/BIG_ORDER.txt (the "Assignment
+      Materials"). Those belong to Tutor Intelligence, and no claim is made
+      to them.
+
+   b. Any code or other material copied from, or derived from, third-party
+      sources, including code publicly served at atomsnotelectrons.com.
+      That material remains the property of its respective owners and is
+      subject to their terms, if any. The copyright holder did not write it
+      and makes no claim to it.
+
+2. Permitted use
+
+   Tutor Intelligence may read, run, and evaluate the Work, solely for the
+   purpose of assessing the copyright holder's candidacy for employment.
+   Anyone else may view the Work on GitHub, and may fork it within GitHub to
+   the extent GitHub's Terms of Service allow. No other permission is
+   granted.
+
+3. Restrictions
+
+   Except as permitted in section 2, no one may copy, reproduce, modify,
+   adapt, distribute, publish, sublicense, or create derivative works from
+   the Work, in whole or in part. In particular, no one may incorporate any
+   of the Work, or any part of its design or structure, into a product,
+   service, internal tool, or codebase, or submit it or any part of it as
+   their own work to Tutor Intelligence or to anyone else (including as
+   their own take-home submission).
+
+4. Duration
+
+   The permission in section 2 ends when the hiring process ends. After
+   that, Tutor Intelligence should stop using the Work and delete any
+   copies it holds.
+
+5. No warranty
+
+   The Work is provided "as is", without warranty of any kind.
+
+6. No implied license
+
+   No license is granted by implication, estoppel, or otherwise. All rights
+   not expressly granted are reserved. Nothing in this notice transfers
+   ownership of the Work, and nothing in it limits any agreement the
+   copyright holder has separately signed with Tutor Intelligence.
