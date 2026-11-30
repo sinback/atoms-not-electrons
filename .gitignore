@@ -4,3 +4,6 @@ __pycache__/
 .ruff_cache/
 .venv/
 .claude/settings.local.json
+.coverage
+.coverage.*
+htmlcov/

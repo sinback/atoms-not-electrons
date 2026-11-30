@@ -71,7 +71,7 @@ class _Source:
 
     def spans(self, line: int) -> list[tuple[int, int]]:
         """(1-based col, length) of each whitespace-separated token on a line."""
-        return [(m.start() + 1, len(m.group())) for m in _TOKEN.finditer(self.text_of(line) or "")]
+        return [(m.start() + 1, len(m.group())) for m in _TOKEN.finditer(self.lines[line - 1])]
 
     def error(
         self,
@@ -83,12 +83,14 @@ class _Source:
         label: str = "",
         note: str = "",
     ) -> errors.WorklistError:
-        text = self.text_of(line)
-        col, length = 1, len(text.strip()) if text else 0
-        if text is not None:
-            col = len(text) - len(text.lstrip()) + 1
-        if token is not None and token < len(spans := self.spans(line)):
-            col, length = spans[token]
+        """Build an error pointing at one token on an existing line, or at the whole line.
+
+        Only for lines that exist; running out of lines is UnexpectedEndOfFile, built by the reader.
+        """
+        text = self.lines[line - 1]
+        col, length = len(text) - len(text.lstrip()) + 1, len(text.strip())
+        if token is not None:
+            col, length = self.spans(line)[token]
         return cls(
             message, source=self.name, line=line, col=col, length=length, text=text, label=label, note=note
         )
