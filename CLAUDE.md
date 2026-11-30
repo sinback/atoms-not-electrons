@@ -31,4 +31,8 @@ Guardrails enforce this in layers (README, "Guardrails", has details): `permissi
   - Never rewrite public history: `main`, anything already merged, or a branch someone else is working on.
 - **Invalid worklist fixtures** (`worklists/invalid/`): consult the user before adding or changing one. Each must break exactly one rule (see that directory's README).
 - **Tests:** `python3 -m pytest`. Lint/format: `ruff check . && ruff format --check .`
+- **`frozen=True` is shallow.** A frozen dataclass stops you reassigning its fields, but a field (or `cached_property`) that holds a `list`, `dict`, `set` or `Counter` can still be mutated in place by anyone holding a reference, and a cached value is shared by every caller. In a model that's meant to be immutable:
+  - store sequences as `tuple`s, and return mappings as read-only `types.MappingProxyType` views (callers who need `Counter` methods can wrap the value with `Counter(...)`)
+  - don't return a mutable object from a `cached_property` on a frozen class
+  - test it: assert that writing to the value raises `TypeError` (see `tests/test_parser.py`, "immutability")
 - **STORYTELLING.md:** after each milestone (or a notable lesson), add an entry. Evaluators read it to follow our reasoning.
