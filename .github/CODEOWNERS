@@ -1,0 +1,9 @@
+# Protected content and guardrail machinery: the owner is auto-requested for review
+# whenever a PR touches these. (Informational: a sole maintainer can't approve their
+# own PRs, so enforcement comes from the protected-files status check instead.)
+/PROJECT_INSTRUCTIONS.md     @sinback
+/worklists/BIG_ORDER.txt     @sinback
+/worklists/invalid/          @sinback
+/guardrails/                 @sinback
+/.claude/settings.json       @sinback
+/.github/                    @sinback
