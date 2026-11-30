@@ -20,6 +20,18 @@ def test_manifest_pins_the_files_milestone_0_protects() -> None:
     assert {"PROJECT_INSTRUCTIONS.md", "worklists/BIG_ORDER.txt"} <= pinned
 
 
+def test_manifest_pins_the_vendored_testbench_original() -> None:
+    """The referee's verbatim code gets the same protection as the problem statement.
+
+    Only a human adds entries to the manifest (agents can't edit it), so until that
+    happens this test fails on purpose.
+    """
+    pinned = {entry.relpath for entry in load_manifest()}
+    assert "vendor/ti-testbench/original.mjs" in pinned, (
+        "vendor/ti-testbench/original.mjs isn't pinned in .github/protected-files.sha256 yet"
+    )
+
+
 def test_manifest_protects_itself() -> None:
     assert MANIFEST_RELPATH in protected_relpaths()
 

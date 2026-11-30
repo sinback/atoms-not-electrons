@@ -2,11 +2,12 @@ This project is a take-home evaluation assigned to the user (sinback) by a poten
 
 ## Protected files
 
-These files are the problem statement and its input. They must never change:
+These files are the problem statement, its input, and the referee's own code. They must never change:
 
 - `PROJECT_INSTRUCTIONS.md`
 - `worklists/BIG_ORDER.txt`
-- `.github/protected-files.sha256` (the manifest that pins the two above by SHA-256)
+- `vendor/ti-testbench/original.mjs` (the official testbench's code, copied verbatim; see that directory's README)
+- `.github/protected-files.sha256` (the manifest that pins the files above by SHA-256)
 
 Read them as much as you like. Never edit, move, delete, chmod or unlock them, and don't look for ways around the guardrails below. If you think one of them needs to change, stop and ask the user.
 
@@ -30,7 +31,7 @@ Guardrails enforce this in layers (README, "Guardrails", has details): `permissi
   - Each commit should stand on its own: tests pass, and the message says what it did and why.
   - Never rewrite public history: `main`, anything already merged, or a branch someone else is working on.
 - **The vendored testbench** (`vendor/ti-testbench/`) is the referee's own code, our ground truth for the rules:
-  - Never edit `original.mjs`. It's the verbatim third-party code; a test re-hashes it.
+  - Never edit `original.mjs`. It's the verbatim third-party code, protected like the problem statement (see "Protected files"). If upstream drift means it must be re-vendored, stop and ask the user: only they can update its pin.
   - `testbench.mjs` must stay behaviorally identical to it (`node --test vendor/ti-testbench/*.test.mjs` proves this). Don't "fix" its known gaps there; they're documented in that directory's README, and our own simulator handles them strictly instead.
   - Our initial submission won't rely on the gaps: we report them instead, in the spirit of the instructions' closing line, "Play fair." Don't build a solution that depends on them unless the user decides otherwise.
   - Don't send anything to the testbench's server yourself; submitting is the user's call. Score locally instead: `node vendor/ti-testbench/cli.mjs`.
