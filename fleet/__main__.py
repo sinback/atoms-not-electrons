@@ -23,7 +23,7 @@ def main(argv: list[str] | None = None) -> int:
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(solver.fleet.solution_text())
     print(
-        f"{solver.done_at} timesteps, {solver.refills} refills, "
+        f"{solver.done_at} timesteps, {solver.refills} refills in {solver.trips} trips, "
         f"{solver.fleet.searches} path searches -> {args.output}"
     )
     return 0
