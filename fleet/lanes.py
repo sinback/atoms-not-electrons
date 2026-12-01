@@ -231,6 +231,10 @@ class Solver:
         self.planned: dict[int, int] = {}  # picks added to the chain being built, not yet committed
         self.sleep = [0] * len(wl.robots)
         self.refills = 0
+        # Analysis only (fleet/analysis/): set to a list to record every stop a picker skips, as
+        # (timestep, robot, pallet, reason) with reason "empty", "away" or "booked". Recording
+        # never changes what the solver does.
+        self.skip_log: list[tuple[int, int, int, str]] | None = None
         self._lay_out()
 
     # -- layout ----------------------------------------------------------------
@@ -507,10 +511,17 @@ class Solver:
             chain.walk_to(self._stand(pallet), stay=n)
             if self.stock[pallet] - self.planned.get(pallet, 0) < n:  # this chain may pick from it twice
                 self.starved.add(pallet)
+                self._log_skip(chain, pallet, "empty")
                 raise NoPlan("wall pallet is short")
             if not self._pickable(pallet, chain.t, chain.t + n - 1):
+                self._log_skip(chain, pallet, "away")
                 raise NoPlan("wall pallet is away")
             self._pick(chain, pallet, n)
+
+    def _log_skip(self, chain: Chain, pallet: int, reason: str) -> None:
+        """Record a stop skipped by the chain's robot, if `skip_log` is on. See `__init__`."""
+        if self.skip_log is not None:
+            self.skip_log.append((chain.start, chain.robot, pallet, reason))
 
     def _choose_order(self, lane: int, side: str) -> int | None:
         """The auction: every waiting order bids for the free picker, and the cheapest wins.
@@ -616,6 +627,8 @@ class Solver:
             n = min(need, self.stock[pallet])
             if n <= 0:
                 self.starved.add(pallet)
+                if self.skip_log is not None:
+                    self.skip_log.append((now, robot, pallet, "empty"))
                 continue
             if self.tuning.burst:
                 n = min(n, self.tuning.burst)
@@ -635,12 +648,14 @@ class Solver:
                     chain.walk_to(stand, stay=n)
                     moves_on = True
                 if not self._pickable(pallet, chain.t, chain.t + n - 1):
+                    self._log_skip(chain, pallet, "away")
                     continue
                 self._pick(chain, pallet, n)
                 if moves_on:
                     chain.walk(self.lane_cells[me.lane], forever=True)
                 chain.commit()
             except NoPlan:
+                self._log_skip(chain, pallet, "booked")
                 continue
             if n == need:
                 del me.stops[i]

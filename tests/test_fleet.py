@@ -46,8 +46,10 @@ def test_setup_moves_every_pallet_to_its_slot_without_breaking_a_rule(tmp_path: 
 
 def test_the_full_run_scores_what_we_claim(tmp_path: Path) -> None:
     solver = Solver(load_worklist(REPO / "worklists/BIG_ORDER.txt"))
+    solver.skip_log = []  # the analysis log (fleet/analysis/) must not change the run
     solution = tmp_path / "fleet_lanes.txt"
     solution.write_text(solver.solve().solution_text())
     report = referee(solution)
     assert report["error"] is None
     assert (report["completed"], report["fulfilledOrders"], report["score"]) == (True, 1000, SCORE)
+    assert {reason for *_, reason in solver.skip_log} == {"empty", "away", "booked"}
