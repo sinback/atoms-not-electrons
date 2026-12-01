@@ -40,16 +40,26 @@ from dataclasses import dataclass, field
 from fleet.core import HEIGHT, INF, WIDTH, Cell, Chain, Fleet, NoPlan
 from warehouse.model import Worklist
 
-ROW_Y = (0, 3, 6, 9, 12)
-LANES = ((1, 2), (4, 5), (7, 8), (10, 11))  # (upper cells, lower cells) of each lane
+# Experiment (sinback): slide the whole shelf down by FLEET_SHIFT rows, leaving row 0 free.
+SHIFT = int(os.environ.get("FLEET_SHIFT", "0"))
+# Experiment: FLEET_NARROW=1 makes every lane one cell wide. Nothing can then be pulled out of a
+# row, so it only completes on a worklist where no pallet runs dry: it measures what narrow lanes
+# would save in walking, before we work out how to refill in them.
+NARROW = bool(int(os.environ.get("FLEET_NARROW", "0")))
+if NARROW:
+    ROW_Y = (0, 2, 4, 6, 8)
+    LANES = ((1, 1), (3, 3), (5, 5), (7, 7))
+else:
+    ROW_Y = tuple(y + SHIFT for y in (0, 3, 6, 9, 12))
+    LANES = tuple((a + SHIFT, b + SHIFT) for a, b in ((1, 2), (4, 5), (7, 8), (10, 11)))  # (upper, lower)
+RACK_TOP = 7  # the first row with rack pallets in it
 SHELF_X = range(3, 57)
 CORRIDOR = {"L": 1, "R": 58}  # the column robots stand in to reach the wall pallets and to fulfill
 WALL = {"L": [(0, 1), (0, 2), (0, 0)], "R": [(59, 0), (59, 1), (59, 2)]}
 RUNNER = 4
 BOTTOM = HEIGHT - 1
-ZONE_BOTTOM = (
-    14  # rack pallets at or above this row stand where the shelf (and the runner's room below it) will be
-)
+# Rack pallets at or above this row stand where the shelf (and the runner's room below it) will be.
+ZONE_BOTTOM = ROW_Y[-1] + 2
 MAX_TIMESTEPS = 70_000  # a run that gets this far is going nowhere
 
 
@@ -192,6 +202,10 @@ class Solver:
                 self.slot[p.id] = (column[p.sku], ROW_Y[row])
                 self.share[p.id] = 0.5 if row in (1, 2, 3) else 0.25
         self.jobs = [p.id for p in wl.pallets]
+        self.slot_owner: dict[int, list[int]] = {}  # shelf column -> the pallets whose slots are in it
+        for q, (x, _y) in self.slot.items():
+            if q not in self.wall_side:
+                self.slot_owner.setdefault(x, []).append(q)
         # lane -> SKU -> the pallet that lane picks it from
         self.lane_pallet: list[dict[int, int]] = [{} for _ in LANES]
         for p, (_x, y) in self.slot.items():
@@ -246,7 +260,7 @@ class Solver:
         for pallet in sorted(self.jobs, key=lambda p: (not self._in_zone(p), distance(p))):
             (px, py), (sx, sy) = f.pallet_cell[pallet], self.slot[pallet]
             wall = pallet in self.wall_side
-            stage = self._in_zone(pallet) and sy > ROW_Y[2] and not wall
+            stage = self._in_zone(pallet) and (sy >= RACK_TOP or NARROW) and not wall
             if not wall and not self._in_zone(pallet) and zone_left:
                 continue
             # Cheap checks first: the cells this haul must find empty.
@@ -257,6 +271,12 @@ class Solver:
                 needed = [(px + s, py)] if wall else [(px + s, py), (px + 2 * s, py), (px + s, py + 1)]
             if not wall and not stage:
                 needed += [(sx, sy), (sx, sy + 1), (sx, sy + 2)]
+                # A narrow lane can only be entered from below, up the slot's own column, so a
+                # column fills from the top: wait until every slot above this one is filled.
+                if NARROW and any(
+                    q in self.jobs for q in self.slot_owner.get(sx, ()) if self.slot[q][1] < sy
+                ):
+                    continue
             if any(resting(c) for c in needed):
                 continue
             tried += 1
@@ -595,10 +615,10 @@ class Solver:
         if self.trip is None:
             first = self._most_urgent()
             if first is None:
-                if f.robot_cell[RUNNER][1] < 15:  # get out of the lanes
+                if f.robot_cell[RUNNER][1] < ROW_Y[-1] + 3:  # get out of the lanes
                     chain = Chain(f, RUNNER, now)
                     try:
-                        chain.walk([(x, 16) for x in range(WIDTH)], forever=True)
+                        chain.walk([(x, ROW_Y[-1] + 4) for x in range(WIDTH)], forever=True)
                         chain.commit()
                         return True
                     except NoPlan:
@@ -642,7 +662,7 @@ class Solver:
                 raise RuntimeError(f"the runner keeps backing off at timestep {now}")
             chain = Chain(f, RUNNER, now)
             try:
-                chain.walk([(x, 16) for x in range(WIDTH)], forever=True, limit=12000)
+                chain.walk([(x, ROW_Y[-1] + 4) for x in range(WIDTH)], forever=True, limit=12000)
                 chain.commit()
                 return True
             except NoPlan:
