@@ -33,7 +33,7 @@ def cmd_simulate(args: argparse.Namespace) -> int:
     except LocatedError as exc:
         print(exc.render(), file=sys.stderr)
         return 1
-    result = simulate(wl, solution)
+    result = simulate(wl, solution, allow_swaps=args.allow_swaps)
     world = result.world
     progress = f"{world.fulfilled_count}/{world.order_count} orders fulfilled"
     print(f"{args.solution}: {progress}, timestep {world.tick}")
@@ -57,6 +57,11 @@ def build_parser() -> argparse.ArgumentParser:
     sim_cmd.add_argument("solution", help="path to a solution file")
     sim_cmd.add_argument(
         "--worklist", default=DEFAULT_WORKLIST, help=f"worklist file (default: {DEFAULT_WORKLIST})"
+    )
+    sim_cmd.add_argument(
+        "--allow-swaps",
+        action="store_true",
+        help="accept two robots trading cells head-on, as the official testbench does",
     )
     sim_cmd.set_defaults(func=cmd_simulate)
     return ap

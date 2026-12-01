@@ -9,6 +9,9 @@ Two layers, run in this order:
 2. **Strict rules** the referee doesn't enforce but PROJECT_INSTRUCTIONS.md implies (no two
    entities in one cell; a move's target must be free). These carry no referee code:
    - SWAP: two entities exchange cells, passing through each other (a head-on swap).
+     `allow_swaps=True` lets two *robots* do this, as the referee does. It exists because
+     sinback decided (see STORYTELLING.md) to use the referee's leniency for leaderboard
+     submissions and to say so. A swap that involves a pallet is still rejected.
    - SHARED_LANDING: two moving entities end the timestep in the same cell (robot and
      dragged pallet, or two dragged pallets).
    - FULFILL_ORDER_TAKEN: more robots fulfill identical orders this timestep than such
@@ -71,6 +74,8 @@ class Rule(Enum):
     DRAGGED_PALLET_HITS_ROBOT = ("dragged-pallet-hits-robot", "G")
     DRAGGED_PALLET_HITS_PALLET = ("dragged-pallet-hits-pallet", "H")
     # Strict-only: the referee accepts these.
+    # TODO: a later PR turns off the no-swaps rule; when it lands, update the SWAP
+    # part of this module's docstring.
     SWAP = ("swap", None)
     SHARED_LANDING = ("shared-landing", None)
     FULFILL_ORDER_TAKEN = ("fulfill-order-taken", None)
@@ -163,7 +168,7 @@ def _check_action(world: World, a: Action, vacating: set[int]) -> tuple[Rule, st
     return None
 
 
-def check_timestep(world: World, actions: Sequence[Action]) -> Violation | None:
+def check_timestep(world: World, actions: Sequence[Action], allow_swaps: bool = False) -> Violation | None:
     """The first rule these actions break, or None if the timestep is legal. Doesn't change `world`."""
     if not actions:
         return None
@@ -249,7 +254,7 @@ def check_timestep(world: World, actions: Sequence[Action]) -> Violation | None:
                     r, Rule.DRAGGED_PALLET_HITS_PALLET, f"pallet {p} would hit pallet {q} at ({x}, {y})"
                 )
 
-    return _check_strict(world, actions, moves, violation)
+    return _check_strict(world, actions, moves, violation, allow_swaps)
 
 
 def _check_strict(
@@ -257,6 +262,7 @@ def _check_strict(
     actions: Sequence[Action],
     moves: list[Action],
     violation: Callable[[int, Rule, str], Violation],
+    allow_swaps: bool,
 ) -> Violation | None:
     """Rules the referee doesn't enforce. Runs only after every referee rule has passed."""
     for a in actions:
@@ -294,6 +300,8 @@ def _check_strict(
     for kind, ident, robot, src, dst in movers:
         partner = leaving.get(dst)
         if partner and partner[2] == src:
+            if allow_swaps and kind == partner[0] == "robot":
+                continue  # the caller has chosen to accept what the referee accepts
             return violation(
                 robot,
                 Rule.SWAP,

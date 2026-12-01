@@ -98,4 +98,5 @@ The README's rule 4 says no two entities may occupy the same cell, and "target m
 
 A fourth gap is of a different kind, and harmless: **`undock` accepts some targets outside the grid.** Cells are looked up by the single number `100*y + x`, and an undock's target is never bounds-checked, so `undock 111 19` finds the pallet at `(11, 20)` (both give 2011) and undocks it. Every other action is bounds- or adjacency-checked first. Our simulator rejects any off-grid undock as `UNDOCK_OFF_GRID`.
 
+<!-- TODO: a later PR turns off the no-swaps rule; when it lands, update this wording ("rejects all three"). -->
 We will report these to Tutor Intelligence with our submission, and our initial submission won't rely on them, in the spirit of the instructions' closing line: "Play fair." Our own simulator (milestone 3) is stricter: it rejects all three, and it allows trains.

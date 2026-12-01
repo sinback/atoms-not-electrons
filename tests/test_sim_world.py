@@ -42,6 +42,18 @@ def test_copy_is_fully_independent() -> None:
     assert world.storage[0] == Counter() and world.robot_at(5, 1) == 0 and world.robot_at(5, 0) == -1
 
 
+def test_cli_accepts_a_robot_swap_only_when_asked(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # Two robots side by side trade cells. The run is incomplete either way; what matters is
+    # whether the swap itself is reported as an error.
+    (tmp_path / "wl.txt").write_text("2\n10 20\n11 20\n1\n9\n1\n30 30 0\n1\n0\n")
+    (tmp_path / "s.txt").write_text("0 0 move 11 20\n0 1 move 10 20\n")
+    args = ["simulate", str(tmp_path / "s.txt"), "--worklist", str(tmp_path / "wl.txt")]
+    assert main(args) == 1
+    assert "error[swap]" in capsys.readouterr().err
+    assert main([*args, "--allow-swaps"]) == 1
+    assert "incomplete" in capsys.readouterr().err
+
+
 def test_cli_scores_a_complete_solution(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     (tmp_path / "wl.txt").write_text(TOY)
     (tmp_path / "s.txt").write_text(TOY_SOLUTION)

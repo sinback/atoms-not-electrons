@@ -37,7 +37,8 @@ The parser runs in two phases with separate error families: **syntax** (`Worklis
 
 ### Simulating a solution
 
-Our own simulator scores a solution the way the referee does, but stricter where the instructions are: it also rejects head-on swaps and two entities landing in one cell, which the referee misses (see `vendor/ti-testbench/README.md`, "Validator gaps"). Trains of robots are allowed.
+<!-- TODO: a later PR turns off the no-swaps rule; when it lands, update this wording. -->
+Our own simulator scores a solution the way the referee does, but stricter where the instructions are: by default it also rejects head-on swaps and two entities landing in one cell, which the referee misses (see `vendor/ti-testbench/README.md`, "Validator gaps"). Trains of robots are allowed, and `--allow-swaps` accepts swaps between two robots, as the referee does.
 
 ```bash
 PYTHONPATH=src python3 -m warehouse simulate solution.txt   # against worklists/BIG_ORDER.txt
@@ -46,7 +47,7 @@ PYTHONPATH=src python3 -m warehouse simulate solution.txt   # against worklists/
 Violations name our rule and the referee's matching error code, e.g. `error[move-not-adjacent] … (testbench: error B)`. It's fast enough for solvers to step and copy in their search loops; `scripts/bench_sim.py` measures it on your hardware.
 
 **Known divergences from the referee.** Everything else matches exactly, as `tests/test_sim_differential.py` checks on every run.
-- `SWAP`: we reject head-on swaps, two entities passing through each other. The referee accepts them.
+- `SWAP`: by default we reject head-on swaps, two entities passing through each other. The referee accepts them. With `--allow-swaps` (`allow_swaps=True` in code), we accept a swap between two robots, as the referee does; a swap that involves a pallet is still rejected. <!-- TODO: a later PR turns off the no-swaps rule; when it lands, update this wording. -->
 - `SHARED_LANDING`: we reject two entities ending a timestep in the same cell, whether a robot and another robot's dragged pallet, or two dragged pallets. The referee accepts both.
 - `FULFILL_ORDER_TAKEN`: we reject a timestep where more robots fulfill identical orders than such orders remain. The referee accepts it, and the extra fulfills silently do nothing (`vendor/ti-testbench/README.md`, "Robots and orders").
 - Solution files: our integers are strict, so `12abc` is an error. The referee reads it as 12.

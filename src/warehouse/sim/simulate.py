@@ -29,12 +29,14 @@ class SimResult:
     world: World  # the final state (at the violation, if there is one)
 
 
-def simulate(worklist: Worklist, solution: Solution, grid: Grid | None = None) -> SimResult:
+def simulate(
+    worklist: Worklist, solution: Solution, grid: Grid | None = None, allow_swaps: bool = False
+) -> SimResult:
     world = World.from_worklist(worklist, grid)
     if world.completed and not solution.steps:
         return SimResult(True, 0, None, world)
     for t in range(solution.last_timestep + 1):
-        result = step(world, solution.actions_at(t))
+        result = step(world, solution.actions_at(t), allow_swaps)
         if result.violation:
             return SimResult(False, -1, result.violation, world)
         if result.fulfilled and world.completed:

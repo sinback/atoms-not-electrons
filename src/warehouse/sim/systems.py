@@ -128,7 +128,7 @@ class StepResult:
     fulfilled: int  # orders fulfilled this timestep
 
 
-def step(world: World, actions: Sequence[Action]) -> StepResult:
+def step(world: World, actions: Sequence[Action], allow_swaps: bool = False) -> StepResult:
     """Advance one timestep. If the actions break a rule, report it and leave `world` unchanged."""
     # Like the referee, a timestep in which no robot acts skips every system, refill included.
     # That's unobservable: refills happen at the end of every timestep with an action, and
@@ -136,7 +136,7 @@ def step(world: World, actions: Sequence[Action]) -> StepResult:
     if not actions:
         world.tick += 1
         return StepResult(None, 0)
-    violation = check_timestep(world, actions)
+    violation = check_timestep(world, actions, allow_swaps)
     if violation:
         return StepResult(violation, 0)
     for phase in REFEREE_PHASES:
