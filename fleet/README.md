@@ -30,6 +30,14 @@ Counted from the solution file: 64,506 picks, 1,000 fulfills, 743 docks and as m
 
 The runner is the bottleneck: pickers wait for pallets that are away being refilled.
 
+## Measuring a solution
+
+```bash
+PYTHONPATH=src python3 -m fleet.measure solutions/fleet_lanes.txt
+```
+
+prints, per order and per lane, how many timesteps the pickers spend picking, crossing the lane, switching between the lane's two rows, in the corridors, backtracking and idle. It reads only the solution file. Use it to check whether a change did what it was meant to.
+
 ## Known weaknesses (the next rungs)
 
 - The runner carries one pallet per trip; it could carry three.
