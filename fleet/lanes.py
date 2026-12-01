@@ -43,16 +43,35 @@ from warehouse.model import Worklist
 
 # Experiment (sinback): slide the whole shelf down by FLEET_SHIFT rows, leaving row 0 free.
 SHIFT = int(os.environ.get("FLEET_SHIFT", "0"))
-# Experiment: FLEET_NARROW=1 makes every lane one cell wide. Nothing can then be pulled out of a
-# row, so it only completes on a worklist where no pallet runs dry: it measures what narrow lanes
-# would save in walking, before we work out how to refill in them.
-NARROW = bool(int(os.environ.get("FLEET_NARROW", "0")))
-if NARROW:
-    ROW_Y = (0, 2, 4, 6, 8)
-    LANES = ((1, 1), (3, 3), (5, 5), (7, 7))
-else:
-    ROW_Y = tuple(y + SHIFT for y in (0, 3, 6, 9, 12))
-    LANES = tuple((a + SHIFT, b + SHIFT) for a, b in ((1, 2), (4, 5), (7, 8), (10, 11)))  # (upper, lower)
+# Experiment: each lane's width, top lane first. FLEET_WIDTHS=1121 makes lanes 1, 2 and 4 one cell
+# wide and lane 3 two cells wide; FLEET_NARROW=1 is short for 1111. The default is 2222.
+#
+# A lane's width matters to its own picker and to the row of pallets directly above it:
+# - two cells: the picker reaches the row above from the upper cells and the row below from the
+#   lower cells, so it keeps switching rows; but a pallet in the row above can be pulled straight
+#   down into the lane, and up to three can leave on one trip.
+# - one cell: no switching, and the shelf is a row shorter; but a pallet in the row above can
+#   only leave sideways, through an open end of its row, one per trip.
+# The bottom row opens onto empty floor, so it always behaves as if the lane below it were wide.
+WIDTHS = tuple(
+    int(c) for c in os.environ.get("FLEET_WIDTHS", "1111" if os.environ.get("FLEET_NARROW") else "2222")
+)
+assert len(WIDTHS) == 4 and set(WIDTHS) <= {1, 2}, "FLEET_WIDTHS is four digits, each 1 or 2"
+NARROW = 1 in WIDTHS  # at least one lane is one cell wide
+_rows, _lanes = [SHIFT], []
+for _w in WIDTHS:
+    _lanes.append((_rows[-1] + 1, _rows[-1] + _w))  # (upper cells, lower cells): the same row if narrow
+    _rows.append(_rows[-1] + _w + 1)
+ROW_Y = tuple(_rows)
+LANES = tuple(_lanes)
+
+
+def narrow_below(y: int) -> bool:
+    """True if the lane directly below pallet row y is one cell wide. False for the bottom row."""
+    row = ROW_Y.index(y)
+    return row < len(WIDTHS) and WIDTHS[row] == 1
+
+
 RACK_TOP = 7  # the first row with rack pallets in it
 # Narrow lanes only. A chimney is a shelf column left empty in every row. It cuts each row into
 # stretches with two open ends, and a pallet at an open end can be slid sideways into the
@@ -103,7 +122,9 @@ class Tuning:
     float_margin: float = 0.595  # ...meaning nothing would become urgent even at this multiple of `urgent`
 
 
-STAGING_Y = 18  # staged pallets wait here, each with a free cell to its south
+# Staged pallets wait in these rows, each with a free cell to its south: the middle cross-aisle
+# first, then the open floor below the lower racks if a tall shelf needs more room.
+STAGING_ROWS = (18, 34)
 
 
 DEFAULT = Tuning()
@@ -198,7 +219,7 @@ class Solver:
         self.progress = bool(os.environ.get("FLEET_PROGRESS"))
         self._shown = -1
         self.staged: set[int] = set()
-        self.staging = list(range(4, 56))  # free columns in the staging row
+        self.staging = [(x, y) for y in STAGING_ROWS for x in range(4, 56)]  # free staging cells
         self.starved: set[int] = set()  # pallets a picker found short: the runner takes these first
         self.planned: dict[int, int] = {}  # picks added to the chain being built, not yet committed
         self.sleep = [0] * len(wl.robots)
@@ -340,8 +361,8 @@ class Solver:
                     lane_cells = {y for lane in LANES for y in lane}
                     chain.walk([(x, y) for x in SHELF_X for y in lane_cells], forever=True)
                 elif stage:
-                    spot = min(self.staging, key=lambda x: abs(x - px))
-                    chain.walk_to((spot, STAGING_Y + 1), stay=1, forever=True, limit=12000)
+                    spot = min(self.staging, key=lambda c: abs(c[0] - px) + abs(c[1] - py))
+                    chain.walk_to((spot[0], spot[1] + 1), stay=1, forever=True, limit=12000)
                     chain.undock()
                 else:
                     chain.walk_to((sx, sy + 1), stay=1, forever=True, limit=12000)  # push it up into its slot
@@ -706,7 +727,8 @@ class Solver:
         Only rows 1-4: a robot dragging pallets on both sides is three cells wide, and the
         corridors beside lane 1 are narrowed by the wall pallets.
         """
-        if NARROW or first in self.wall_side or self.slot[first][1] == ROW_Y[0]:
+        row = self.slot[first][1] if first not in self.wall_side else None
+        if row is None or row == ROW_Y[0] or narrow_below(row):
             return []
         row = self.slot[first][1]
         low = []
@@ -835,8 +857,7 @@ class Solver:
                 chain.walk_to((sx, sy + 1), stay=1, forever=True, limit=12000)  # push it up into its slot
             chain.undock(pallet)
             back_at = chain.t
-            if NARROW and chain.pos not in self.lane_cells[self.pickers[robot].lane]:
-                # A robot resting in someone else's one-cell lane blocks it: step out to the open floor.
+            if self._blocks_a_lane(robot, chain.pos):
                 chain.walk([(x, PARK_Y + 1) for x in range(WIDTH)], forever=True, limit=12000)
             chain.commit()
         except NoPlan:
@@ -857,12 +878,19 @@ class Solver:
     def _in_the_way(self, pallet: int) -> list[int]:
         """The pallets between this one and the nearest open end of its stretch, outermost first."""
         x, y = self.slot[pallet]
-        if not NARROW or pallet in self.wall_side or y == ROW_Y[-1]:
+        if pallet in self.wall_side or not narrow_below(y):
             return []  # wall pallets and the bottom row are reached directly
         run = next(r for r in stretches() if x in r)
         outward = range(run[0], x) if x - run[0] <= run[-1] - x else range(run[-1], x, -1)
         between = [self.at_slot[xx, y] for xx in outward if (xx, y) in self.at_slot]
         return [q for q in between if self.ready_at[q] != INF and self.gone_at[q] == INF]
+
+    def _blocks_a_lane(self, robot: int, cell: Cell) -> bool:
+        """A robot resting in a one-cell lane that isn't its own is in that lane's way."""
+        for lane, cells in enumerate(self.lane_cells):
+            if cell in cells:
+                return WIDTHS[lane] == 1 and lane != self.pickers[robot].lane
+        return False
 
     def _claimed(self) -> set[int]:
         """Every pallet some robot's refill trip is handling or about to handle."""
@@ -933,7 +961,7 @@ class Solver:
             chain.walk_to((sx, sy + 1), stay=1, forever=True, limit=12000)
             chain.undock(pallet)
             back_at = chain.t
-            if chain.pos not in self.lane_cells[self.pickers[robot].lane]:
+            if self._blocks_a_lane(robot, chain.pos):
                 chain.walk([(x, PARK_Y + 1) for x in range(WIDTH)], forever=True, limit=12000)
             chain.commit()
         except NoPlan:
@@ -989,7 +1017,7 @@ class Solver:
                 else:
                     self.fails[r] += 1
                     working = self.pickers[r].order is not None
-                    if NARROW and working and self._pass(r, now):
+                    if working and WIDTHS[self.pickers[r].lane] == 1 and self._pass(r, now):
                         acted = True
                         self.fails[r] = 0
                     elif self.fails[r] % 8 == 0 and working and self._sidestep(r, now):
