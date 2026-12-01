@@ -399,6 +399,8 @@ They also corrected us three times. We had said an arbitrary seed averages about
 
 **One "obviously simple" follow-up that lost badly.** The audit found 45 pallets refilled late in the run and less than half used by the end. So we tried not refilling a pallet when the SKU's pallets, between them, already held everything the rest of the run needed. Over four seeds the score went from 37,065 to 38,893. The stock exists, but in another lane's pallet, and the pickers in this lane still run dry; the refills happen anyway, later, one pallet at a time, after someone has waited. The option was removed. A refill that looks wasteful at the end of the run was cheap insurance at the time it was made.
 
+sinback then suggested the narrower rule: stop making refills ahead of need only once few orders remain to be handed out. Over four seeds, with that cutoff at 0, 5, 10, 20, 40 and 80 orders, the mean score was 37,065, 37,046, 37,193, 37,282, 37,352 and 37,807. A cutoff of 5 is indistinguishable from none, and every larger one is worse. Both versions were removed. With five robots working in parallel, "few orders left to hand out" still means dozens of picks in progress that depend on those pallets.
+
 ### Checked against numbers we already had: placing SKUs that go together
 
 While brainstorming narrower lanes, sinback proposed crunching the order list to place SKUs that are ordered together next to each other, so that a robot could grab both from one spot. Two parts of that needed correcting, and one part was already measured.
