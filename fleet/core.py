@@ -28,6 +28,7 @@ Cell = tuple[int, int]
 INF = 10**9
 WIDTH, HEIGHT = 60, 40
 STEPS = ((1, 0), (-1, 0), (0, 1), (0, -1))
+DETOUR = 12  # how far beyond the shortest route a walk may wander around something in its way
 
 
 @dataclass
@@ -48,6 +49,8 @@ class Fleet:
     carrying: dict[int, list[tuple[int, Cell]]] = field(default_factory=dict)  # robot -> [(pallet, offset)]
     actions: list[tuple[int, int, str, int, int]] = field(default_factory=list)
     searches: int = 0
+    shelf: frozenset[Cell] | None = None  # every slot, once the shelf is built (see Chain._distances)
+    fields: dict[frozenset[Cell], dict[Cell, int]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.robot_rest: dict[Cell, tuple[int, int]] = {c: (r, 0) for r, c in enumerate(self.robot_cell)}
@@ -190,17 +193,31 @@ class Chain:
         return next(o for p, o in self.carry if p == pallet)
 
     def _distances(self, goals: Iterable[Cell]) -> dict[Cell, int]:
-        """Moves needed from each cell to the nearest goal, around everything parked for good.
+        """Moves needed from each cell to the nearest goal: a BFS field spreading out from the goals.
 
-        Ignores bookings and anything that will move, so it never overestimates: it guides
-        the timed search in `walk`, and tells us at once when a goal can't be reached at all.
+        It ignores bookings, so it guides the timed search in `walk` without replacing it,
+        and it tells us at once when a goal can't be reached at all.
+
+        Two ways to get one:
+        - A robot dragging nothing, once the shelf is built (`Fleet.shelf` is set), reads a
+          field computed once per goal and kept: the shelf's slots are the only walls. An
+          empty slot is still treated as a wall, so robots never cut through the shelf.
+        - Otherwise the field is built for this walk, around every pallet and robot parked for
+          good, and only as far out as the robot plus a margin for detours.
         """
         f = self.fleet
-        parked = {c for c, (r, _) in f.robot_rest.items() if r != self.robot}
-        parked |= {c for c, _ in self.set_down.values()}
-        for cell, rests in f.rests.items():
-            if any(pr.end == INF and pr.start <= self.t and pr.pallet not in self.lifted for pr in rests):
-                parked.add(cell)
+        goals = frozenset(goals)
+        fixed = f.shelf is not None and not (self.carry or self.lifted or self.set_down)
+        if fixed:
+            if goals in f.fields:
+                return f.fields[goals]
+            parked = f.shelf
+        else:
+            parked = {c for c, (r, _) in f.robot_rest.items() if r != self.robot}
+            parked |= {c for c, _ in self.set_down.values()}
+            for cell, rests in f.rests.items():
+                if any(pr.end == INF and pr.start <= self.t and pr.pallet not in self.lifted for pr in rests):
+                    parked.add(cell)
         offsets = [(0, 0), *(o for _, o in self.carry)]
 
         def fits(pos: Cell) -> bool:
@@ -212,13 +229,21 @@ class Chain:
 
         dist = {g: 0 for g in goals if fits(g)}
         queue = deque(dist)
+        far_enough = INF
         while queue:
             pos = queue.popleft()
+            d = dist[pos]
+            if d >= far_enough:
+                break
+            if pos == self.pos and not fixed:
+                far_enough = d + DETOUR
             for dx, dy in STEPS:
                 nxt = (pos[0] + dx, pos[1] + dy)
                 if nxt not in dist and fits(nxt):
-                    dist[nxt] = dist[pos] + 1
+                    dist[nxt] = d + 1
                     queue.append(nxt)
+        if fixed:
+            f.fields[goals] = dist
         return dist
 
     def walk(self, goals: Iterable[Cell], stay: int = 0, forever: bool = False, limit: int = 6000) -> None:
@@ -228,7 +253,7 @@ class Chain:
         `forever`: the goal must also be a safe place to end the chain.
         """
         self.fleet.searches += 1
-        goals = set(goals)
+        goals = frozenset(goals)
         dist = self._distances(goals)
         if self.pos not in dist:
             raise NoPlan("no route")

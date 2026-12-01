@@ -630,6 +630,8 @@ class Solver:
             for r in robots:
                 if f.free_at[r] > now or self.sleep[r] > now:
                     continue
+                if not self.jobs and f.shelf is None:
+                    f.shelf = frozenset(self.slot.values())  # every haul is booked: the walls are final
                 if self.jobs:
                     ok = self._haul(r, now)
                 elif r == RUNNER:

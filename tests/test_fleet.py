@@ -1,7 +1,7 @@
 """The multi-robot solver, judged by the real referee (the vendored testbench, run with Node).
 
 `fleet/` sits outside the coverage and dead-code gates, like `naive/`. The full run takes
-about two minutes, so the default suite checks only the setup phase, where all five robots
+about twenty seconds, so the default suite checks only the setup phase, where all five robots
 move at once and every pallet is dragged and re-gripped: the part most likely to collide.
 Set FLEET_FULL=1 to run the whole thing and check the score we claim.
 """
@@ -19,7 +19,7 @@ from fleet.lanes import ROW_Y, SHELF_X, Solver
 from warehouse import load_worklist
 
 REPO = Path(__file__).resolve().parent.parent
-SCORE = 42138
+SCORE = 42001
 
 
 def referee(solution: Path) -> dict:
