@@ -12,6 +12,8 @@
 3. Write our own simulator in Python, differential-tested against the reference validator.
    - Same semantics as the reference, but stricter where the README is: no two entities in one cell, even when moving simultaneously, and no head-on swaps. Trains (a robot moving into a cell being vacated in the same direction) are allowed.
    - Fast enough to sit inside a solver's search loop.
+   - Consider an ECS-style live state (entities, plain-data components, per-tick systems in the referee's action order). See [`docs/design/advertisements.md`](docs/design/advertisements.md).
 4. ASCII visualizer: frame snapshots that agents and humans can both read, then a step-through viewer.
 5. Naive baseline: one robot, no docking. Validate it locally, and submit it early as a safety net.
 6. Optimize: multiple robots in parallel, docking high-runner pallets near the fulfillment row, batching replenishment, and anything else the score rewards.
+   - Starting direction: pallets advertise through per-SKU distance fields, robots carrying high-runner pallets act as mobile shelves, and tasks bid for robots in a per-tick market. See [`docs/design/advertisements.md`](docs/design/advertisements.md).

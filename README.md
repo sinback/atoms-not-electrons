@@ -12,6 +12,7 @@ A planner for a fleet of warehouse robots, written for [Tutor Intelligence](http
 | `worklists/BIG_ORDER.txt` | The input we're solving. **Protected.** |
 | `worklists/invalid/` | Single-fault malformed worklists for parser tests (see its README) |
 | `src/warehouse/` | The planner package: domain model, worklist parser, CLI |
+| `docs/design/` | Design notes for the solver, written before the code |
 | `vendor/ti-testbench/` | The official testbench's rules engine (verbatim, plus a readable port proven equivalent), used as our reference validator. Its README documents the rules as the referee enforces them. The verbatim `original.mjs` is **Protected**. |
 | `guardrails/` | Stdlib-only code that keeps the protected files intact |
 | `tests/` | pytest suite, including Hypothesis property tests |
