@@ -11,6 +11,9 @@ Three kinds of occupancy block a cell:
   (until it commits its next chain);
 - a resting pallet: from when it's set down until some chain docks and moves it.
 
+A robot may drag up to four pallets, one per side. Each keeps its offset from the robot, so
+every cell of that shape is checked and booked at every timestep.
+
 Timing: "state t" is where everything is before the actions of timestep t. An action at
 timestep t leads to state t + 1.
 
@@ -45,7 +48,8 @@ class Fleet:
     bookings: dict[tuple[int, int, int], int] = field(default_factory=dict)  # (x, y, state) -> robot
     last_booking: dict[Cell, int] = field(default_factory=dict)  # cell -> latest booked state
     rests: dict[Cell, list[PalletRest]] = field(default_factory=dict)
-    carrying: dict[int, tuple[int, Cell]] = field(default_factory=dict)  # robot -> (pallet, offset)
+    # robot -> its docked pallets, each (pallet, offset from the robot)
+    carrying: dict[int, tuple[tuple[int, Cell], ...]] = field(default_factory=dict)
     actions: list[tuple[int, int, str, int, int]] = field(default_factory=list)
     searches: int = 0
 
@@ -72,15 +76,15 @@ class Chain:
         self.start = start
         self.t = start
         self.pos = fleet.robot_cell[robot]
-        self.carry: tuple[int, Cell] | None = fleet.carrying.get(robot)
-        self.states: list[tuple[int, Cell, Cell | None]] = []  # (state, robot cell, dragged pallet cell)
+        self.carry: list[tuple[int, Cell]] = list(fleet.carrying.get(robot, ()))  # (pallet, offset)
+        self.states: list[tuple[int, Cell, tuple[Cell, ...]]] = []  # (state, robot cell, dragged cells)
         self.acts: list[tuple[int, str, Cell]] = []
         self.lifted: dict[int, int] = {}  # pallet -> the timestep it was docked
         self.set_down: dict[int, tuple[Cell, int]] = {}  # pallet -> (cell, first state resting there)
         self.paused: list[tuple[Cell, int, int]] = []  # a pallet set down and re-docked: (cell, from, to)
         self.on_commit: list[Callable[[], None]] = []
-        if self.carry:
-            self.lifted[self.carry[0]] = start
+        for pallet, _ in self.carry:
+            self.lifted[pallet] = start
 
     # -- what blocks a cell --------------------------------------------------
 
@@ -100,10 +104,18 @@ class Chain:
         return any(c == cell and since <= state for c, since in self.set_down.values())
 
     def _shape(self, pos: Cell) -> list[Cell]:
-        if self.carry is None:
-            return [pos]
-        dx, dy = self.carry[1]
-        return [pos, (pos[0] + dx, pos[1] + dy)]
+        return [pos] + [(pos[0] + dx, pos[1] + dy) for _, (dx, dy) in self.carry]
+
+    def offset_of(self, pallet: int) -> Cell | None:
+        """Which side of the robot a docked pallet hangs off, or None if it isn't docked."""
+        return next((off for p, off in self.carry if p == pallet), None)
+
+    def cell_of(self, pallet: int) -> Cell:
+        """Where a pallet is now: docked to this robot, set down in this chain, or resting."""
+        off = self.offset_of(pallet)
+        if off is not None:
+            return (self.pos[0] + off[0], self.pos[1] + off[1])
+        return self.set_down[pallet][0] if pallet in self.set_down else self.fleet.pallet_cell[pallet]
 
     def _can_be_at(self, pos: Cell, state: int, came_from: Cell) -> bool:
         """The robot (and its pallet) may be at `pos` in `state`, having been at `came_from` before.
@@ -143,8 +155,7 @@ class Chain:
     def _advance(self, pos: Cell) -> None:
         self.t += 1
         self.pos = pos
-        dragged = self._shape(pos)[1] if self.carry else None
-        self.states.append((self.t, pos, dragged))
+        self.states.append((self.t, pos, tuple(self._shape(pos)[1:])))
 
     def wait(self, ticks: int = 1) -> None:
         for _ in range(ticks):
@@ -163,8 +174,10 @@ class Chain:
         self._advance(self.pos)
 
     def dock(self, pallet: int) -> None:
-        cell = self.set_down[pallet][0] if pallet in self.set_down else self.fleet.pallet_cell[pallet]
-        assert self.carry is None and abs(cell[0] - self.pos[0]) + abs(cell[1] - self.pos[1]) == 1
+        cell = self.cell_of(pallet)
+        offset = (cell[0] - self.pos[0], cell[1] - self.pos[1])
+        assert abs(offset[0]) + abs(offset[1]) == 1 and len(self.carry) < 4
+        assert all(off != offset for _, off in self.carry)
         self.act("dock", cell)
         self.lifted.setdefault(pallet, self.t - 1)
         if pallet in self.set_down:
@@ -173,15 +186,18 @@ class Chain:
             if any(self._blocked(cell, state) for state in range(since, self.t + 1)):
                 raise NoPlan("the pallet was set down in someone's way")
             self.paused.append((cell, since, self.t - 1))
-        self.carry = (pallet, (cell[0] - self.pos[0], cell[1] - self.pos[1]))
-        self.states[-1] = (self.t, self.pos, cell)
+        self.carry.append((pallet, offset))
+        self.states[-1] = (self.t, self.pos, tuple(self._shape(self.pos)[1:]))
 
-    def undock(self) -> int:
-        assert self.carry is not None
-        pallet = self.carry[0]
-        cell = self._shape(self.pos)[1]
+    def undock(self, pallet: int | None = None) -> int:
+        """Set a docked pallet down where it is (the only one, if `pallet` isn't given)."""
+        if pallet is None:
+            assert len(self.carry) == 1
+            pallet = self.carry[0][0]
+        cell = self.cell_of(pallet)
+        assert self.offset_of(pallet) is not None
         self.act("undock", cell)
-        self.carry = None
+        self.carry = [(p, off) for p, off in self.carry if p != pallet]
         self.set_down[pallet] = (cell, self.t)
         return pallet
 
@@ -197,7 +213,7 @@ class Chain:
         for cell, rests in f.rests.items():
             if any(pr.end == INF and pr.start <= self.t and pr.pallet not in self.lifted for pr in rests):
                 parked.add(cell)
-        offsets = [(0, 0)] if self.carry is None else [(0, 0), self.carry[1]]
+        offsets = [(0, 0)] + [off for _, off in self.carry]
 
         def fits(pos: Cell) -> bool:
             for dx, dy in offsets:
@@ -278,13 +294,12 @@ class Chain:
         old = f.robot_cell[r]
         del f.robot_rest[old]
         self._book(old, self.start)
-        if r in f.carrying:  # the pallet was resting, docked, beside the robot
-            pallet, (dx, dy) = f.carrying[r]
+        for _, (dx, dy) in f.carrying.get(r, ()):  # pallets resting, docked, beside the robot
             self._book((old[0] + dx, old[1] + dy), self.start)
         for state, pos, dragged in self.states:
             self._book(pos, state)
-            if dragged:
-                self._book(dragged, state)
+            for cell in dragged:
+                self._book(cell, state)
         for cell, first, last in self.paused:
             for state in range(first, last + 1):
                 self._book(cell, state)
@@ -295,12 +310,12 @@ class Chain:
         for pallet, (cell, since) in self.set_down.items():
             f.rests.setdefault(cell, []).append(PalletRest(pallet, since))
             f.pallet_cell[pallet] = cell
-        if self.carry:  # ends still docked: the pallet rests beside the robot
-            pallet = self.carry[0]
-            cell = self._shape(self.pos)[1]
+        for pallet, (dx, dy) in self.carry:  # ends still docked: the pallet rests beside the robot
+            cell = (self.pos[0] + dx, self.pos[1] + dy)
             f.rests.setdefault(cell, []).append(PalletRest(pallet, self.t))
             f.pallet_cell[pallet] = cell
-            f.carrying[r] = self.carry
+        if self.carry:
+            f.carrying[r] = tuple(self.carry)
         else:
             f.carrying.pop(r, None)
         f.robot_cell[r] = self.pos
