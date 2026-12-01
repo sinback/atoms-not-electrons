@@ -305,6 +305,15 @@ test("GAP: a robot and another robot's docked pallet may land in the same cell",
   assert.deepEqual(result.final.pallets[0].position, { x: 12, y: 10 });
 });
 
+test("GAP: undock accepts an off-grid target that shares a lookup key with a docked pallet", () => {
+  // Cells are looked up by 100*y + x, and undock targets aren't bounds-checked:
+  // (111, 19) gives 100*19 + 111 = 2011, the key of the docked pallet's cell (11, 20).
+  const wl = "1\n10 20\n1\n100\n1\n11 20 0\n1\n0\n";
+  const result = check(wl, "0 0 dock 11 20\n1 0 undock 111 19");
+  assert.equal(result.error, null);
+  assert.equal(result.final.pallets[0].docked, null);
+});
+
 test("moving into a stationary robot is rejected (error Z)", () => {
   const result = check(WL_TWO_ROBOTS, "0 0 move 11 20");
   assert.match(result.error, /error Z/);
