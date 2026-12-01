@@ -255,6 +255,14 @@ def test_referee_accepts_what_we_reject(
     assert ours(worklist, solution).violation.rule is rule
 
 
+def test_with_swaps_allowed_we_agree_with_the_referee_on_a_robot_swap(referee: Referee) -> None:
+    worklist, solution = GAPS[0][1:3]
+    wl = parse_worklist(worklist)
+    mine = simulate(wl, parse_solution(solution, len(wl.robots)), allow_swaps=True)
+    assert mine.violation is None
+    assert our_final(mine.world) == referee.run(worklist, solution)["final"]
+
+
 def test_the_referee_silently_ignores_the_extra_fulfill(referee: Referee) -> None:
     """Why FULFILL_ORDER_TAKEN exists: robot 1's fulfill did nothing, and its storage wasn't cleared."""
     final = referee.run(*GAPS[3][1:3])["final"]
