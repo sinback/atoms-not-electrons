@@ -1,6 +1,6 @@
 # Fleet: four checkout lanes and a refill runner
 
-The first solution that uses all five robots. **Score: 36,533 timesteps**, accepted by the vendored referee and by the strict simulator (the single-robot supermarket in `naive/` scores 172,541).
+The first solution that uses all five robots. **Score: 36,334 timesteps**, accepted by the vendored referee and by the strict simulator (the single-robot supermarket in `naive/` scores 172,541).
 
 ```bash
 PYTHONPATH=src python3 -m fleet                         # about 20 seconds; writes solutions/fleet_lanes.txt
@@ -34,6 +34,7 @@ The layout is drawn at the top of `lanes.py`.
 | The runner picks orders when nothing needs refilling | 38,268 | It fulfilled 105 of the 1,000 orders; all five robots are now busy about 97% of the run |
 | Second search, now including when the runner may pick (520 trials) | 37,106 | 37,291 after 51 trials, then one late improvement |
 | Setup hauls of up to three pallets, then a third search (520 trials) | **36,533** | Setup finishes at about 2,220 instead of 2,686; all 20 best trials used three-pallet hauls and none used swaps |
+| A picker waits once for a robot on its next standing cell instead of skipping the stop | **36,334** | Mean over 32 seeds fell by about 120 (paired, standard error about 50); 36,334 is the best of 25 seeds tried |
 
 Per order, the pickers now spend 64.5 timesteps picking, 59.0 moving along the lane (6.9 of it backtracking), 13.9 switching rows, 14.7 in the corridors and 3.8 idle: 156.9 in all.
 
