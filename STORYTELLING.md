@@ -106,3 +106,24 @@ Branch coverage went from 89% to 100%. We set the threshold at 95%, not 100%. It
 **Watching for upstream changes without letting them block us.** Tutor Intelligence can redeploy the testbench at any time, and a vendored copy that silently drifts from the real referee would be worse than none. `verify_original.mjs` re-checks the live site against the provenance recorded in `original.mjs`'s header. It runs in its own daily workflow, deliberately *not* on pull requests and *not* a required check: if the upstream site changes, we want to hear about it (a red run and an issue with the details) without that blocking unrelated merges. Two GETs a day keeps it well within "Don't spam".
 
 **A lesson about stacking.** Pinning `original.mjs` needed a PR stacked on the vendoring PR, plus one commit from sinback (only a human can edit the pin list). Then the vendoring PR got one more review fix, applied by amending its commit, as our rebase-in-private rule says. That stranded the stacked PR on the *old* commit: GitHub's "Files changed" tab showed the whole vendoring PR again, and merging it would have put a stale duplicate of that commit into `main`. We couldn't rebase it either, because rewriting someone else's commit is off limits. The fix was a fresh PR from `main`, with sinback re-adding the one-line pin. The rules now say a branch stops being private once someone else builds on it, and guardrail-update PRs (the only places the user writes code here) are never stacked.
+
+---
+
+## Interlude: pallets that advertise
+
+**Prompt:** the instructions suggest we "consider which robots are closest to which pallets." sinback remembered two ideas from games: **The Sims' smart objects**, where a toilet *advertises* "Bladder +40" and Sims just score the ads, and **ECS** (entity-component-system, as in Bevy), where entities are ids, components are plain data and systems are per-tick loops. Games ideas often carry over well to robotics and logistics, so we sketched how they'd answer the closeness question, at a scale beyond five robots. The full note is [`docs/design/advertisements.md`](docs/design/advertisements.md).
+
+**The two ideas work at different levels, which is why they fit together.** Smart objects decide *who holds the knowledge*. ECS decides *how state and per-tick logic are laid out*. An advertisement is just a component, and "score the ads" is just a system.
+
+**Numbers first, because they changed the question.** One action per robot per timestep means 64,506 picks plus 1,000 fulfills can't take fewer than ⌈65,506 / 5⌉ = **13,102 timesteps**, even with zero travel. So the real cost isn't distance but *idle ticks*, and "closest" should mean "keep every robot picking on nearly every tick". That points toward bringing pallets to the robots, not optimizing robots' walks.
+
+**The shape of the design:**
+
+- *Advertisements are distance fields.* A multi-source BFS per SKU over the live grid lets any robot read "steps to the nearest SKU k" in O(1). Pallets broadcast, robots read, and adding a robot costs nothing. An empty pallet switches to advertising "refill me".
+- *Mobile shelves.* The vendored referee showed a robot can pick from a pallet docked to *another* robot, and one tick at `y=39` refills all four of a robot's docked pallets. So a robot carrying four high-runner pallets becomes a moving advertiser, and pickers cluster around it.
+- *A market, not per-robot logic.* Tasks bid for idle robots each tick, solved as an exact assignment. That's the contract-net/auction family from multi-robot task allocation: the games idea has a robotics counterpart.
+- *It repeats at larger scales.* Across warehouses, each site advertises aggregate stock and ETA, and orders bid for sites the way tasks bid for robots.
+
+**Checking a number we'd already written down.** The note first said "13 SKUs never need a refill", quoting milestone 1's entry. Re-deriving it with the parser showed that 13 is the count of SKUs needing less than *one* pallet. Counting every pallet of each SKU, **56 of 100 SKUs never need a refill at all**: their starting stock covers all demand. Replenishment is a problem for under half the SKUs, dominated by a few high runners. That's a reminder to re-derive figures rather than quote them, even our own.
+
+**A guardrail surprise along the way.** Branching from the latest `main` silently left `.github/protected-files.sha256` at its *old* contents in this sandbox. The session's lock hook had made the old file immutable, so `git checkout` couldn't replace it, and `test_manifest_pins_the_vendored_testbench_original` went red locally. That's the checksum layer catching a stale working copy, as designed. The committed manifest was fine. We staged files by name so the stale copy couldn't sneak into a commit, verified the branch in a clean checkout, and left the lock alone: unlocking is the user's call.
