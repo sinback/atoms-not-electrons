@@ -54,7 +54,10 @@ SHIFT = int(os.environ.get("FLEET_SHIFT", "0"))
 #   only leave sideways, through an open end of its row, one per trip.
 # The bottom row opens onto empty floor, so it always behaves as if the lane below it were wide.
 WIDTHS = tuple(
-    int(c) for c in os.environ.get("FLEET_WIDTHS", "1111" if os.environ.get("FLEET_NARROW") else "2222")
+    int(c)
+    for c in os.environ.get(
+        "FLEET_WIDTHS", "1111" if os.environ.get("FLEET_NARROW", "0") not in ("", "0") else "2222"
+    )
 )
 assert len(WIDTHS) == 4 and set(WIDTHS) <= {1, 2}, "FLEET_WIDTHS is four digits, each 1 or 2"
 NARROW = 1 in WIDTHS  # at least one lane is one cell wide
@@ -115,6 +118,7 @@ class Tuning:
     # Robots may follow one another closely and trade places head-on. The referee accepts both;
     # the second is one of its validator gaps. SUBMISSIONS.md records which uploads used it.
     swaps: bool = False
+    haul_extra: int = 0  # setup: how many more pallets (0 to 2) a robot takes along on one haul
     self_refill: bool = True  # narrow lanes: a picker facing an empty pallet refills it itself
     burst: int = 0  # a picker books at most this many picks at once (0 = a whole stop), so others can pass
     quick_stops: bool = False  # a picker may stop on a cell booked for later, if it books its way off again
@@ -212,6 +216,7 @@ class Solver:
         self.pickers[RUNNER] = Picker(lane=0)  # the runner picks too, in whichever lane suits (see _float)
         self.fails = [0] * len(wl.robots)  # consecutive timesteps a robot couldn't plan anything
         self.floated = 0  # orders the runner fulfilled
+        self.hauled_together = 0  # pallets that rode along on another pallet's setup haul
         self.passes = 0  # times two robots traded places to get past each other in a lane
         self.trips: dict[int, Trip | None] = {r.id: None for r in wl.robots}  # each robot's refill trip
         self.trip_count = 0
@@ -352,6 +357,8 @@ class Solver:
             tried += 1
             if tried > 3:
                 break
+            if self.tuning.haul_extra and not wall and not stage and self._haul_several(robot, now, pallet):
+                return True
             chain = Chain(f, robot, now)
             try:
                 self._lift(chain, pallet)
@@ -378,6 +385,80 @@ class Solver:
                 self.ready_at[pallet] = chain.t
             return True
         return False
+
+    def _haul_several(self, robot: int, now: int, first: int) -> bool:
+        """One trip, up to three pallets: `first` on the north side and others on the west and east.
+
+        Over a third of setup used to be robots walking back empty for the next pallet. A rack
+        aisle has racks on both sides, so after taking `first` the robot can dock a pallet from
+        each side as it is, with no re-gripping, and carry them all up. `first` goes straight
+        into its slot. A side pallet is set down below its slot, taken from the south, and
+        pushed in, which needs a two-cell lane (or the open floor) below that slot.
+        Returns False, having booked nothing, if no second pallet could be added.
+        """
+        f = self.fleet
+        if narrow_below(self.slot[first][1]):
+            return False  # its slot is reached up a single column: nothing can ride alongside
+        zone_left = any(self._in_zone(p) for p in self.jobs)
+
+        def resting(cell: Cell) -> bool:
+            return any(pr.end == INF for pr in f.rests.get(cell, ()))
+
+        chain = Chain(f, robot, now)
+        try:
+            self._lift(chain, first)
+            hx, hy = chain.pos
+            extras: list[int] = []
+            near = sorted(
+                self.jobs, key=lambda q: abs(f.pallet_cell[q][0] - hx) + abs(f.pallet_cell[q][1] - hy)
+            )
+            for q in near[:12]:
+                if len(extras) == self.tuning.haul_extra:
+                    break
+                if q == first or q in self.wall_side or q in self.staged:
+                    continue
+                (qx, qy), (tx, ty) = f.pallet_cell[q], self.slot[q]
+                zone = self._in_zone(q)
+                if (zone and (ty >= RACK_TOP or NARROW)) or (not zone and zone_left) or narrow_below(ty):
+                    continue  # it must be staged first, or wait its turn, or can't go in from the side
+                if NARROW and any(
+                    p in self.jobs for p in self.slot_owner.get(tx, ()) if self.slot[p][1] < ty
+                ):
+                    continue
+                s = self._aisle(q)
+                if any(side == (-s, 0) for _, side in chain.carry):
+                    continue  # that side of the robot is taken
+                if any(resting(c) for c in ((qx + s, qy), (tx, ty), (tx, ty + 1), (tx, ty + 2))):
+                    continue
+                before = chain.snapshot()
+                try:
+                    chain.walk_to((qx + s, qy), stay=1)
+                    chain.dock(q)
+                    extras.append(q)
+                except NoPlan:
+                    chain.restore(before)
+            if not extras:
+                return False
+            sx, sy = self.slot[first]
+            chain.walk_to((sx, sy + 1), stay=1, limit=12000)
+            chain.leave_here(first)
+            for i, q in enumerate(extras):
+                tx, ty = self.slot[q]
+                dx = chain.side_of(q)[0]
+                chain.walk_to((tx - dx, ty + 1), stay=1, limit=12000)  # set it down below its slot
+                chain.undock(q)
+                chain.walk_to((tx, ty + 2), stay=1)  # walk round to its south
+                chain.dock(q)
+                chain.walk_to((tx, ty + 1), stay=1, forever=i == len(extras) - 1, limit=12000)
+                chain.leave_here(q)
+            chain.commit()
+        except NoPlan:
+            return False
+        for p in (first, *extras):
+            self.jobs.remove(p)
+            self.ready_at[p] = chain.t
+        self.hauled_together += len(extras)
+        return True
 
     def _lift(self, chain: Chain, pallet: int) -> None:
         """Dock `pallet` so that it ends up on the robot's north side (or its wall side)."""
