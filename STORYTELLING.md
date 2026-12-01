@@ -142,7 +142,7 @@ Branch coverage went from 89% to 100%. We set the threshold at 95%, not 100%. It
 
 ---
 
-## Milestone 6: five robots, four lanes, and a climb from 52,986 to 38,268
+## Milestone 6: five robots, four lanes, and a climb from 52,986 to 37,106
 
 This entry covers two days of work on the multi-robot solver in `fleet/`. It is long on purpose: the reasoning changed several times, and the numbers are what changed it.
 
@@ -297,6 +297,73 @@ With a search that wants hundreds of runs, speed mattered again.
 
 A run takes about 14.5 seconds. We talked about rewriting the solver in Rust, which would be far faster, and decided against it for now: the design is still changing, and this code's hard part is its deadlock behaviour, which is easy to break in a port.
 
+### A second search (37,106)
+
+With the runner picking orders, the search ran again with "when may the runner pick" among its numbers: 520 trials, 37,291 after 51 of them and one late improvement to **37,106**, confirmed by the referee and the strict simulator. That is the best valid score we have. It uses no head-on swaps.
+
+### One-cell lanes: a long detour that hasn't paid yet
+
+Everything from here to "Ideas we set aside" is about one idea, and it is told in full because it has cost more than a day and has not yet beaten 37,106.
+
+**Why it looked right.** Every robot was busy, so only walking was left: per order about 52 moves crossing the lane, 14 switching between its two rows, 15 in the corridors. Row switching exists only because lanes are two cells wide, and they are two cells wide only so that the runner can pull a pallet down out of the row above. In a lane one cell wide a robot reaches both rows from the same cell.
+
+**We bounded it first, as with the tanker.** On the doctored worklist where nothing runs out, with four pickers:
+
+| | Two-cell lanes | One-cell lanes |
+|---|---|---|
+| Mean score, four seeds | 39,528 | 36,022 |
+| Row switches per order | 13.8 | 0 |
+| Corridor moves per order | 14.6 | 11.8 |
+
+About 9%, even though setup took longer (each pallet has to arrive from directly below its slot, so a column fills from the top down).
+
+**sinback tested two instincts along the way, and asked for numbers rather than reasoning.**
+
+- *Scoot the shelf down, off the fulfillment row.* We predicted it would cost two corridor moves per row. It did: 38,081 as is, 38,461 one row down, 38,434 two rows down. But two rows down was no worse than one, which the reasoning had not predicted; something about a less crowded top of the warehouse compensates.
+- *Gaps in the top row ("pigeonholes") so robots can reach row 0 mid-lane.* For fulfilling, this helps only the top lane, whose trip is already the shortest. But the idea came back as the answer to a different question.
+
+**Refilling in a one-cell lane: chimneys.** Nothing can be pulled down out of a row any more. A pallet at the *end* of a row, though, can be slid sideways into free space. Leave the same column empty in every row and you have a chimney: a vertical passage that gives each row two more open ends. The runner stands under an end pallet, docks it on its north side, slides it into the chimney and drives straight down. The two-pallet rows need 50 of the 54 shelf columns, so there is room for exactly four chimneys: ten open ends per row with the corridors.
+
+sinback had pointed out that most pallets never need refilling, and that those belong in the narrow places. That became the layout rule. Each stretch of row between two gaps is a stack with two open ends. The pallets that need the most refills go at the ends, and the ones that never need one fill the middles, where they can't be reached and never have to be. The count worked: of 250 refills, the worst row needs 27 reachable slots and has 30. A pallet behind others is reached by setting the outer ones aside on the open floor first; of 248 trips, 184 had nothing in the way.
+
+**It worked and it lost.** The referee accepted the run at about 45,400, against about 37,600 for wide lanes over the same seeds. A chimney is one cell wide, so one pallet per trip: 243 trips where the wide design makes 124. One runner could not keep up, and pickers stood idle 22 timesteps per order. This was the wall the first fleet version hit at 52,986, for the same reason. We had predicted "roughly parity".
+
+**A wrong guess.** We suspected the booking rule: a picker may not stop on a cell that the runner has booked for later, and the runner books its route far ahead. We added a way round it. It made no difference in narrow lanes and about 0.6% in wide ones. It stays in the code, switched off.
+
+**Swaps, and five robots.** The fifth robot can't share a one-cell lane unless two robots can pass, which is what led sinback to allow head-on swaps (see "Changing our minds about swaps" below). With them, on the worklist where nothing runs out:
+
+| | Mean score | Orders picked by the fifth robot |
+|---|---|---|
+| Four pickers | 36,131 | 0 |
+| Five robots sharing lanes | 31,175 | about 175 |
+
+sinback worried about a robot stuck behind another that is standing still to pick: a standing robot can't be passed under any reading of the rules. The order list says the worry is fair. Every one of the 1,000 orders needs some SKU more than once; 65% of stops are a single pick, but each order's longest stop averages 8.3 picks and the longest anywhere is 20. So we built what sinback suggested: pickers book picks in short bursts, and between bursts a waiting robot may trade places with them. Measured, it made no difference (31,122 against 31,175), and the trade never fired: the route search already finds about 120 swaps per run among robots that are walking, and pickers lose under one timestep per order to waiting. The concern was right in principle and small in practice, and now we know rather than assume.
+
+**Everyone fetches their own refills (about 38,300).** 31,175 is before refills. To stop one runner being the bottleneck, any robot can now run a refill trip, with a claim on the pallets involved, and a picker whose remaining pallets are all empty goes and refills one itself, carrying its order along. That took the real worklist from about 45,400 to 38,671, and a search has since reached 38,294. Shared trips from the bottom row, which opens onto empty floor and had been limited to one pallet per trip by mistake, steadied it: four seeds now land within 200 of each other, where before they ranged over 4,700 and some runs got stuck.
+
+**The search found a bug.** One tuning crashed the solver on an assertion. The fifth robot had chosen a refill target whose way out was blocked by a pallet another robot had already claimed, and set that pallet aside; the other robot then went to dock a pallet that was no longer in its slot. A pallet now counts as taken if it, or anything that would have to be moved to reach it, belongs to another trip. The search now reports a crashing trial and carries on, which makes it a bug-finder as well as a tuner.
+
+**Mixed widths.** sinback proposed wide lanes only where refill demand is highest. Our arithmetic said no lane quite pays for being wide (a wide lane costs its picker about 3,500 robot-timesteps of row switching and saves about 37 per refill in the row above; the heaviest row needs 76). We said the refactor would take hours; sinback doubted it, and it took under one. Real worklist, swaps on, four seeds, lane widths from the top down:
+
+| Layout | Mean score | | Layout | Mean score |
+|---|---|---|---|---|
+| 2222 | 37,838 | | 2111 | 39,928 |
+| 1111 | 38,772 | | 1112 | 40,467 (one run stuck) |
+| 1211 | 39,316 | | 1221 | 40,728 |
+| 1121 | 39,737 | | 2112 | 41,228 |
+
+No mixed layout beats either pure one. The sign of the arithmetic was right and its reason was wrong. One wide lane out of four costs about 5 row switches per order averaged over all pickers, so about 20 for the robot in that lane, against 14 in the all-wide design. The all-wide design is cheap because of the row lean, and a mixed shelf can't use it: it places pallets by refill need so that the narrow lanes can reach them.
+
+**Four pallets per trip.** sinback also raised carrying four. A robot with four pallets is three cells wide and three tall, so it fits only on open floor: bottom-row pallets only. That row needs about 28 refills in the whole run, so a fourth pallet saves perhaps two trips. Real, and too small to build yet.
+
+**Where the narrow design stands.** About 38,300 against 37,106 for wide lanes, with a bound of about 31,200 once refills are cheap. The gap is refill trips: 220 where the wide design makes 126. The largest piece not yet tried is shared trips through the corridor ends, which are three cells wide.
+
+### Checked before building: rare SKUs that could stay in the racks
+
+Fulfilling orders during setup came up, and with it a sharper idea from sinback: a SKU needed by only a handful of orders could be left in the racks and never docked at all, which would also free the layout for the SKUs that matter. The order list rules out the extreme case. No SKU is rare: the least-ordered one (SKU 93) is in 167 of the 1,000 orders, and 13 SKUs are in fewer than 200. Leaving SKU 93 in the racks would mean 167 walks out to them, where moving its two pallets once costs about 110 robot-timesteps.
+
+What remains of the idea is still open: all five robots haul during setup, so reordering that work saves nothing by itself, but a robot walking back empty-handed for its next pallet could be picking for an order as it goes.
+
 ### Checked against numbers we already had: placing SKUs that go together
 
 While brainstorming narrower lanes, sinback proposed crunching the order list to place SKUs that are ordered together next to each other, so that a robot could grab both from one spot. Two parts of that needed correcting, and one part was already measured.
@@ -335,9 +402,9 @@ Two things we learned doing it. First, we had described our own planner wrongly:
 
 ### Where this leaves us
 
-At 38,268, five robots spend 191,340 robot-timesteps to do 65,506 picks and fulfills: 34% of the fleet's time is useful work, up from 25% at 52,986. All five robots are busy nearly all the time, so there is no idle capacity left to claim. What remains is walking: per order, about 52 moves crossing the lane, 14 switching between its two rows, 15 in the corridors and 7 backtracking, against 65 picks.
+At 37,106, five robots spend 185,530 robot-timesteps to do 65,506 picks and fulfills: 35% of the fleet's time is useful work, up from 25% at 52,986. All five robots are busy nearly all the time. What remains is walking and refilling.
 
-We estimate fixed shelves bottom out near 25,000. sinback's bar for the next upload is about 35,000. If the top of the leaderboard is far below that, the leaders are moving pallets to robots during the run, which is the mobile-shelf idea from the first design note and the place where a tanker would matter.
+The last four uploads moved us from #86 to #28. The best score we can see on the board is 39,964, so 37,106 would move us up again; sinback's bar for the next upload is about 35,000. We estimate two-cell lanes are close to their limit. One-cell lanes have a measured bound near 31,200 and, so far, a real score about 1,200 worse than the design they were meant to replace. That is discouraging, and this entry says so. The honest summary is that the bound is real, the refilling in front of it is not yet cheap enough, and we know which piece to try next.
 
 ### What we'd tell ourselves at the start
 
@@ -346,4 +413,6 @@ We estimate fixed shelves bottom out near 25,000. sinback's bar for the next upl
 - **Deadlocks are the cost of every coordination change.** They don't show up in tests of the parts, only in the full run. Make the full run fast and keep it in the test suite.
 - **Speed is a feature of the solver.** At 70 seconds a run we tried things one at a time. At 19 we can search.
 - **Bound it before you build it.** Two minutes on a doctored worklist cancelled the tanker and pointed at the floater, which was worth twice what a perfect tanker could have been.
+- **A bound says what is there, not that you can reach it.** The tanker's bound told us not to build. The narrow lanes' bound told us to build, and a day later the build is still behind. Both bounds were right.
+- **Ask for the number.** sinback's scoot idea lost by 1%, the mixed-width idea lost by more, and the passing worry turned out small. Each took minutes to hours to measure and each taught us something the reasoning had missed, including a refactor estimate that was several times too long.
 - **A persistent feeling is data.** sinback kept saying a dedicated refiller felt wrong. It took an experiment to show why, but the feeling was pointing at the largest waste left in the design.
