@@ -12,6 +12,7 @@ A planner for a fleet of warehouse robots, written for [Tutor Intelligence](http
 | `worklists/BIG_ORDER.txt` | The input we're solving. **Protected.** |
 | `worklists/invalid/` | Single-fault malformed worklists for parser tests (see its README) |
 | `src/warehouse/` | The planner package: domain model, worklist parser, CLI |
+| `src/warehouse/sim/` | Our simulator: live state laid out as ECS (entity-component-system, a data-layout pattern from game development: entities are plain IDs, components are arrays of data, systems are functions over them), the rules (the referee's, plus stricter collision rules), and solution files |
 | `docs/design/` | Design notes for the solver, written before the code |
 | `vendor/ti-testbench/` | The official testbench's rules engine (verbatim, plus a readable port proven equivalent), used as our reference validator. Its README documents the rules as the referee enforces them. The verbatim `original.mjs` is **Protected**. |
 | `guardrails/` | Stdlib-only code that keeps the protected files intact |
@@ -34,7 +35,27 @@ worklists/invalid/1.txt:2:1: error[out-of-bounds]: robot 0 starts at (1000, 1000
 
 The parser runs in two phases with separate error families: **syntax** (`WorklistSyntaxError`: truncation, blank lines inside the worklist, non-integers, wrong field counts, leftover content) and **validation** (`WorklistValidationError`: no robots, off-grid positions, pallets in a zone row, collisions, undefined or unstocked SKUs). Each error carries its exact line and column, so tests can assert *why* a worklist failed, not just *that* it failed.
 
-### Scoring a solution locally
+### Simulating a solution
+
+Our own simulator scores a solution the way the referee does, but stricter where the instructions are: it also rejects head-on swaps and two entities landing in one cell, which the referee misses (see `vendor/ti-testbench/README.md`, "Validator gaps"). Trains of robots are allowed.
+
+```bash
+PYTHONPATH=src python3 -m warehouse simulate solution.txt   # against worklists/BIG_ORDER.txt
+```
+
+Violations name our rule and the referee's matching error code, e.g. `error[move-not-adjacent] … (testbench: error B)`. It's fast enough for solvers to step and copy in their search loops; `scripts/bench_sim.py` measures it on your hardware.
+
+**Known divergences from the referee.** Everything else matches exactly, as `tests/test_sim_differential.py` checks on every run.
+- `SWAP`: we reject head-on swaps, two entities passing through each other. The referee accepts them.
+- `SHARED_LANDING`: we reject two entities ending a timestep in the same cell, whether a robot and another robot's dragged pallet, or two dragged pallets. The referee accepts both.
+- `FULFILL_ORDER_TAKEN`: we reject a timestep where more robots fulfill identical orders than such orders remain. The referee accepts it, and the extra fulfills silently do nothing (`vendor/ti-testbench/README.md`, "Robots and orders").
+- Solution files: our integers are strict, so `12abc` is an error. The referee reads it as 12.
+- Worklists (our parser, `src/warehouse/parser.py`): we reject blank lines inside the worklist, pallets starting on a zone row, and orders for SKUs no pallet holds. The referee accepts all three — possibly because none of these cases matter in the case of BIG_ORDER.txt.
+- The referee's error S (4 docked pallets) has no counterpart in our rules, because it can never fire (`vendor/ti-testbench/README.md`, "Movement and docking").
+
+All of the strict-only cases are pinned against the referee in `tests/test_sim_differential.py`.
+
+### Scoring a solution with the referee's own code
 
 The official testbench validates in the browser, so we vendored its rules engine and can score any solution file the same way it would, without contacting their server (Node 20+, no npm dependencies):
 
