@@ -49,6 +49,7 @@ BOTTOM = HEIGHT - 1
 ZONE_BOTTOM = (
     14  # rack pallets at or above this row stand where the shelf (and the runner's room below it) will be
 )
+BLOCKED = 10.0  # an order's bid for a stop it would have to wait for (see Solver._choose_order)
 COMPANION_BELOW = 0.35  # a pallet joins another's refill trip if it is below this fraction of capacity
 STAGING_Y = 18  # staged pallets wait here, each with a free cell to its south
 
@@ -91,7 +92,8 @@ class Solver:
         self.wall_side: dict[int, str] = {}  # wall pallets: which corridor they stand beside
         self.jobs: list[int] = []  # pallets still to be brought to their slots
         self.remaining = Counter(wl.total_demand)  # demand not yet committed as picks
-        self.next_order = 0
+        self.unassigned = list(range(len(wl.orders)))
+        self.items = [tuple(o.demand.items()) for o in wl.orders]
         self.fulfilled = 0
         self.done_at = 0
         self.pickers = {r: Picker(lane=r) for r in range(4)}
@@ -287,10 +289,45 @@ class Solver:
                 raise NoPlan("wall pallet is away")
             self._pick(chain, pallet, n)
 
+    def _choose_order(self, lane: int, side: str) -> int | None:
+        """The auction: every waiting order bids for the free picker, and the cheapest wins.
+
+        An order's bid is what it would cost this lane right now:
+        - a stop whose pallet is away, about to be taken, or holds too little costs BLOCKED
+          (the picker would have to wait or come back);
+        - any other stop costs the fraction of that pallet's stock it would take, so orders
+          that draw on full pallets are preferred and nearly empty ones are spared.
+        Ties go to the earlier order in the file.
+        """
+        about_to_go = set(self.trip.collect) if self.trip else set()
+        best, best_cost = None, 0.0
+        for order in self.unassigned:
+            cost = 0.0
+            for sku, n in self.items[order]:
+                pallet = self.wall_pallet.get(sku)
+                if pallet is None:
+                    pallet = self.lane_pallet[lane][sku]
+                elif self.wall_side[pallet] == side and (
+                    self.stock[pallet] < n or self.gone_at[pallet] != INF
+                ):
+                    cost += (
+                        100 * BLOCKED
+                    )  # it must be picked on the way in, so the picker couldn't even start
+                    continue
+                if self.stock[pallet] < n or self.gone_at[pallet] != INF or pallet in about_to_go:
+                    cost += BLOCKED
+                else:
+                    cost += n / self.stock[pallet]
+                if best is not None and cost >= best_cost:
+                    break
+            else:
+                best, best_cost = order, cost
+        return best
+
     def _turn_around(self, robot: int, now: int) -> bool:
         """At a lane end: finish this order in the corridor, then start the next one from there."""
         me = self.pickers[robot]
-        if me.order is None and self.next_order >= len(self.wl.orders):
+        if me.order is None and not self.unassigned:
             # Nothing left for this robot. Leave the lane, so it isn't in the runner's way.
             if self.fleet.robot_cell[robot][1] > ROW_Y[-1] + 2:
                 return False
@@ -311,7 +348,7 @@ class Solver:
                 chain.walk([(column + dx, 0) for dx in (-1, 0, 1)], stay=1)
                 chain.act("fulfill", (0, 0))
             done_at = chain.t
-            following = self.next_order if self.next_order < len(self.wl.orders) else None
+            following = self._choose_order(me.lane, me.side)
             if following is not None:
                 self._wall_picks(chain, following, me.side, going_up=False)
             entry = 3 if me.side == "L" else 56
@@ -325,7 +362,7 @@ class Solver:
         me.order = following
         me.stops = []
         if following is not None:
-            self.next_order += 1
+            self.unassigned.remove(following)
             demand = self.wl.orders[following].demand
             stops = [
                 (self.lane_pallet[me.lane][s], n) for s, n in demand.items() if s not in self.wall_pallet
