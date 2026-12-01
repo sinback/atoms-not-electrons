@@ -29,6 +29,8 @@ Guardrails enforce this in layers (README, "Guardrails", has details): `permissi
   - Then update the branch with `git push --force-with-lease`. Never use plain `--force`.
   - Each commit should stand on its own: tests pass, and the message says what it did and why.
   - Never rewrite public history: `main`, anything already merged, or a branch someone else is working on.
+  - A branch stops being private the moment someone else builds on it. If a PR stacked on yours contains another person's commit, don't rewrite yours anymore: address review with new commits, or wait until the stacked PR has merged. Otherwise the stacked branch keeps the old commits, its diff shows your whole PR again, and merging it duplicates them in `main`.
+- **Never stack guardrail-update PRs; branch them from `main`.** The agent writes all the code here, except where the user must approve a guardrail change themselves, for example by committing a new pin to `.github/protected-files.sha256`, which agents can't edit. Those PRs carry the user's commits, so they must never depend on a branch that might still be rewritten.
 - **The vendored testbench** (`vendor/ti-testbench/`) is the referee's own code, our ground truth for the rules:
   - Never edit `original.mjs`. It's the verbatim third-party code; a test re-hashes it.
   - `testbench.mjs` must stay behaviorally identical to it (`node --test vendor/ti-testbench/*.test.mjs` proves this). Don't "fix" its known gaps there; they're documented in that directory's README, and our own simulator handles them strictly instead.
