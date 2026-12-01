@@ -69,9 +69,12 @@ class Robot:
 class Pallet:
     id: int
     position: Position  # where it starts; docking moves it during a run
-    # Assumed fixed for the whole run: PROJECT_INSTRUCTIONS.md says a pallet carries
-    # one SKU, and replenishment restores that same SKU. Re-stocking an empty pallet
-    # with a different SKU isn't in the rules. (A possible stretch goal, if the
+    # Fixed for the whole run. PROJECT_INSTRUCTIONS.md says a pallet carries one SKU
+    # and replenishment restores it, and the official testbench's rules engine confirms
+    # this reading: no action ever changes a pallet's `sku`, and a refill resets its
+    # count to its own `maxCount`, set once from its SKU's capacity (see `applyAction`
+    # and `stepTimestep` in vendor/ti-testbench/testbench.mjs). Re-stocking an empty
+    # pallet with a different SKU isn't in the rules. (A possible stretch goal, if the
     # Tutor Intelligence team is interested.)
     sku: int
 

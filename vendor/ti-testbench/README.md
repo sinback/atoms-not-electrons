@@ -1,0 +1,83 @@
+# Reference validator: the official testbench's rules engine
+
+The testbench at <https://www.atomsnotelectrons.com/submit> scores solutions **entirely in the browser**. Its rules live in a handful of pure JavaScript functions inside the page's bundle. That makes them the most precise statement of the rules we have, more precise than `PROJECT_INSTRUCTIONS.md`. This directory brings them into the repo so we can score solutions locally and test our own simulator against the real referee.
+
+> **Provenance and rights.** All rights to the original code belong to Tutor Intelligence. It's included only so we can validate our own solutions locally, exactly as the testbench does, and it will be removed on request. The source deployment, bundle hash and exact character offsets are recorded in the header of `original.mjs`. Running it never contacts their server.
+
+## Files
+
+| File | What it is |
+|---|---|
+| `original.mjs` | The verbatim minified slices (simulation + worklist parser), byte for byte, plus the four grid constants they import and an export line. **Never edit it**; a test re-hashes the slices against the header. |
+| `testbench.mjs` | Our hand-written readable port: the same logic with real names and comments. Read this one. |
+| `testbench.test.mjs` | Proves the port is equivalent to the original, and pins the behaviors below. |
+| `cli.mjs` | Scores a solution file locally. |
+
+No npm dependencies: everything uses Node's standard library (Node 20+).
+
+### License
+
+This directory mixes third-party material with our own work. The repository's [`LICENSE`](../../LICENSE) applies as follows:
+
+| File | Status under `LICENSE` |
+|---|---|
+| `original.mjs` | **Third-party (section 1b).** Copied verbatim from code publicly served at atomsnotelectrons.com. All rights belong to Tutor Intelligence; no claim is made to it. |
+| `testbench.mjs` | **Derived from third-party code (section 1b).** A readable port of `original.mjs`, written in this repository. No claim is made to the logic it reproduces. |
+| `testbench.test.mjs`, `cli.mjs`, `README.md` | Our own work (the "Work" in `LICENSE`), covered by its terms. |
+
+```bash
+node vendor/ti-testbench/cli.mjs solution.txt                     # against worklists/BIG_ORDER.txt
+node vendor/ti-testbench/cli.mjs solution.txt other_worklist.txt --engine readable
+node --test vendor/ti-testbench/*.test.mjs                        # ~30 s
+```
+
+The CLI prints `{completed, score, error, fulfilledOrders, totalOrders, actions}` and exits 0 only if every order is fulfilled.
+
+## How we know the readable port is right
+
+A hand translation of minified code can't be trusted by reading it, so `testbench.test.mjs` checks it against the original:
+
+- **Equivalence:** both engines parse 3,000 fuzzed worklists and 3,000 fuzzed solution files, then run 400 random multi-robot warehouses timestep by timestep. Thousands of timesteps are accepted and thousands rejected, and over 200 of the accepted ones have robots dragging docked pallets. Every result must match exactly: errors, scores, final states and, on some runs, every intermediate state.
+- **Mutation checks:** we planted behavior-changing bugs in the port (wrong refill row, a changed error message, moves applied before picks, a skipped collision check, a `continue` turned into `return null`). Each one fails the suite. Two of them slipped through at first, which led us to make the scenario generator state-aware and add targeted tests. (Swapping the pick and dock phases is *not* detected, correctly: those phases touch disjoint state, so their order can't change any outcome.)
+
+## The rules as the referee actually enforces them
+
+Things `PROJECT_INSTRUCTIONS.md` doesn't spell out. Each is pinned by a test that runs against both engines.
+
+**Solution files**
+- Blank lines and lines starting with `#` are ignored. "Line" numbers in error messages count only the remaining lines.
+- Timesteps must be **non-decreasing** (`SB3`); several lines per timestep are fine, but one action per robot per timestep (`SB5`).
+- Fields are read with JavaScript's `parseInt`, which is lenient: `12abc` reads as 12, and fields after the fifth are ignored. Action names are case-insensitive.
+- Actions after the timestep that fulfills the last order are **never checked**.
+
+**Each timestep**
+1. Every action is checked against the state at the **start** of the timestep. Other robots' actions in the same timestep haven't happened yet.
+2. Then conflicts between robots are checked: two robots moving into one cell (`Y`), moving into a robot that isn't moving (`Z`), two robots docking one pallet (`X`), picks exceeding a pallet's stock (`AC`), and where dragged pallets land (`F`, `G`, `H`).
+3. Actions apply in a fixed order: **undock → pick → dock → move → fulfill**.
+4. Finally, every robot standing on `y=39` refills **all** its docked pallets, including one docked in this same timestep.
+
+**Score:** the index of the timestep in which the last order is fulfilled, plus 1 (timestep 0 is the first). Anything incomplete or invalid scores −1.
+
+**Movement and docking**
+- A robot may move into a cell being vacated in the same timestep: **trains** of robots work.
+- A robot may move into its own docked pallet's cell (pushing it). Docked pallets keep their offset from the robot.
+- At most 4 docked pallets. Undocking doesn't check adjacency (a docked pallet always is adjacent).
+- A robot may pick from any adjacent pallet, including one docked to another robot. A pallet being dragged away in the same timestep is picked at its start-of-timestep cell.
+
+**Robots and orders**
+- Robot storage is **unlimited**.
+- `fulfill` ignores its coordinates and completes the **first** unfulfilled order, in file order, whose items exactly match the robot's storage.
+
+**Worklists** (its parser is more lenient than ours in `src/warehouse/parser.py`)
+- Blank lines and `#` lines are dropped everywhere, so blank lines inside the worklist are accepted, and "line" numbers count only the remaining lines.
+- No check that pallets start outside the zone rows, or that every ordered SKU has a pallet. Content after the last order is ignored.
+
+## Validator gaps (confirmed)
+
+The README's rule 4 says no two entities may occupy the same cell, and "target must be empty". The validator misses three cases, each confirmed by a test (`GAP: ...`) that both engines accept:
+
+1. **Head-on swaps:** two adjacent robots trade cells, passing through each other. Only "moving into a stationary robot" is checked, so a robot moving into a cell its neighbor is leaving passes, even in the opposite direction.
+2. **Two docked pallets land in the same empty cell:** dragged pallets are checked against pallets' *current* positions, not against each other's destinations.
+3. **A robot and another robot's dragged pallet land in the same cell:** robot destinations and dragged-pallet destinations are never compared.
+
+We will report these to Tutor Intelligence with our submission, and our initial submission won't rely on them, in the spirit of the instructions' closing line: "Play fair." Our own simulator (milestone 3) is stricter: it rejects all three, and it allows trains.
