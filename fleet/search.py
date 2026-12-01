@@ -44,6 +44,7 @@ MOVES = {
     "put_back_tries": ("step", 1, 20),
     "nap": ("step", 1, 6),
     "float_margin": ("scale", 0.05, 6.0),
+    "quick_stops": ("choice", [True, False]),
     "start_sides": (
         "choice",
         ["".join(a + b + c + d) for a in "LR" for b in "LR" for c in "LR" for d in "LR"],

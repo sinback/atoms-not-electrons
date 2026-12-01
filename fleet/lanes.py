@@ -31,6 +31,7 @@ re-gripped from below (see docs/design/docking-geometry.md), and pushed up into 
 
 from __future__ import annotations
 
+import math
 import os
 import random
 import sys
@@ -53,6 +54,12 @@ else:
     ROW_Y = tuple(y + SHIFT for y in (0, 3, 6, 9, 12))
     LANES = tuple((a + SHIFT, b + SHIFT) for a, b in ((1, 2), (4, 5), (7, 8), (10, 11)))  # (upper, lower)
 RACK_TOP = 7  # the first row with rack pallets in it
+# Narrow lanes only. A chimney is a shelf column left empty in every row. It cuts each row into
+# stretches with two open ends, and a pallet at an open end can be slid sideways into the
+# chimney (or the corridor) and carried straight down. The two-pallet rows need 50 of the 54
+# shelf columns, so there is room for exactly four.
+CHIMNEYS = (13, 24, 35, 46) if NARROW else ()
+PARK_Y = ROW_Y[-1] + 4  # pallets set aside wait in this row, with the robot's cell free to their south
 SHELF_X = range(3, 57)
 CORRIDOR = {"L": 1, "R": 58}  # the column robots stand in to reach the wall pallets and to fulfill
 WALL = {"L": [(0, 1), (0, 2), (0, 0)], "R": [(59, 0), (59, 1), (59, 2)]}
@@ -67,19 +74,18 @@ MAX_TIMESTEPS = 70_000  # a run that gets this far is going nowhere
 class Tuning:
     """Every number in the solver that was chosen rather than derived. `fleet.search` varies these.
 
-    The defaults are the best found by `fleet.search`, most recently 37,291 after the runner
+    The defaults are the best found by `fleet.search`, most recently 37,106 after the runner
     began picking orders (38,268 before that search). They are fitted to the Big Order and mean
     nothing beyond it.
     """
 
     blocked: float = 7.0  # the auction: an order's bid for a stop it would have to wait for
-    drain: float = 1.4  # the auction: weight on the fraction of a pallet's stock a stop would take
+    drain: float = 0.7  # the auction: weight on the fraction of a pallet's stock a stop would take
     jitter: float = 1.0  # the auction: random noise added to each bid (0 = ties go to file order)
-    seed: int = 322  # for that noise
+    seed: int = 471  # for that noise
     companion_below: float = 0.2975  # a pallet joins a refill trip if below this fraction of capacity
-    urgent: float = (
-        0.0216  # the runner goes for a pallet whose stock lasts less than this fraction of the run
-    )
+    # The runner goes for a pallet whose stock lasts less than this fraction of the run...
+    urgent: float = 0.0216
     enough: float = 0.68  # ...unless it holds this fraction of what the rest of the run needs from it
     lean_left: float = 1.5  # three-pallet rows put their busiest SKU this many columns from the left end
     lean_right: float = 1.5  # two-pallet rows, from the right end
@@ -87,6 +93,7 @@ class Tuning:
     put_back_tries: int = 7  # the runner backs off after this many failed tries to put a pallet back
     nap: int = 4  # timesteps a robot waits before trying again when it can't plan anything
     start_sides: str = "LRLL"  # which end each picker enters its lane from
+    quick_stops: bool = False  # a picker may stop on a cell booked for later, if it books its way off again
     floater: bool = True  # the runner takes orders itself when nothing needs refilling
     float_margin: float = 0.595  # ...meaning nothing would become urgent even at this multiple of `urgent`
 
@@ -113,6 +120,21 @@ def column_order(n: int, tuning: Tuning = DEFAULT) -> list[int]:
     return sorted(SHELF_X, key=lambda x: (abs(x - busiest), x))
 
 
+def stretches() -> list[range]:
+    """The runs of shelf columns between gaps (the corridors and the chimneys), left to right."""
+    runs, start = [], SHELF_X[0]
+    for gap in (*CHIMNEYS, SHELF_X[-1] + 1):
+        runs.append(range(start, gap))
+        start = gap + 1
+    return runs
+
+
+def depth(x: int) -> int:
+    """How many pallets stand between column x and the nearest open end of its stretch."""
+    run = next(r for r in stretches() if x in r)
+    return min(x - run[0], run[-1] - x)
+
+
 @dataclass
 class Picker:
     lane: int
@@ -128,6 +150,8 @@ class Trip:
 
     collect: list[int]  # still to be docked, in order
     held: list[int] = field(default_factory=list)  # docked now
+    park: list[int] = field(default_factory=list)  # narrow lanes: in the way, to be set aside first
+    parked: list[tuple[int, bool]] = field(default_factory=list)  # set aside: (pallet, refilled meanwhile)
     refilled: bool = False
     tries: int = 0
 
@@ -180,12 +204,25 @@ class Solver:
         wl = self.wl
         copies = {sku: len(ps) for sku, ps in wl.pallets_by_sku.items()}
         rows_for = {3: (0, 2, 4), 2: (1, 3)}
-        column: dict[int, int] = {}
+        column: dict[tuple[int, int], int] = {}  # (SKU, row) -> shelf column
         for n in (3, 2):
             skus = sorted((s for s in copies if copies[s] == n), key=lambda s: -wl.total_demand[s])
-            order = column_order(n, self.tuning)
-            assert len(skus) <= len(order), "a pallet row can't hold this many SKUs"
-            column.update(zip(skus, order, strict=False))
+            for row in rows_for[n]:
+                if NARROW:
+                    # Only a pallet near an open end of its stretch can be taken out for a refill,
+                    # so the pallets that will need the most refills go nearest the ends, and
+                    # those that never need one fill the middles.
+                    share = 0.5 if row in (1, 2, 3) else 0.25
+
+                    def refills(sku: int, share: float = share) -> int:
+                        return max(0, math.ceil(wl.total_demand[sku] * share / wl.sku_capacities[sku]) - 1)
+
+                    ranked = sorted(skus, key=lambda s: (-refills(s), -wl.total_demand[s]))
+                    order = sorted((x for x in SHELF_X if x not in CHIMNEYS), key=lambda x: (depth(x), x))
+                else:
+                    ranked, order = skus, column_order(n, self.tuning)
+                assert len(ranked) <= len(order), "a pallet row can't hold this many SKUs"
+                column.update(zip(((s, row) for s in ranked), order, strict=False))
         # Pallets standing where the shelf will be are assigned first, so they get the top rows
         # where possible: those can be filled before the zone is cleared.
         taken: Counter[int] = Counter()
@@ -202,7 +239,7 @@ class Solver:
             else:
                 row = rows_for[n][taken[p.sku]]
                 taken[p.sku] += 1
-                self.slot[p.id] = (column[p.sku], ROW_Y[row])
+                self.slot[p.id] = (column[p.sku, row], ROW_Y[row])
                 self.share[p.id] = 0.5 if row in (1, 2, 3) else 0.25
         self.jobs = [p.id for p in wl.pallets]
         self.slot_owner: dict[int, list[int]] = {}  # shelf column -> the pallets whose slots are in it
@@ -219,6 +256,8 @@ class Solver:
                 if 0 <= lane < len(LANES):
                     self.lane_pallet[lane][self.sku[p]] = p
         self.wall_pallet = {self.sku[p]: p for p in self.wall_side}
+        self.at_slot = {cell: p for p, cell in self.slot.items()}
+        self.lane_cells = [frozenset((x, y) for x in SHELF_X for y in lane) for lane in LANES]
 
     def _aisle(self, pallet: int) -> int:
         """+1 if the rack pallet is reached from the east, -1 if from the west."""
@@ -466,13 +505,26 @@ class Solver:
             if n <= 0:
                 self.starved.add(pallet)
                 continue
+            stand = self._stand(pallet, me.lane)
             chain = Chain(f, robot, now)
             self.planned = {}
             try:
-                chain.walk_to(self._stand(pallet, me.lane), stay=n, forever=True)
+                try:
+                    chain.walk_to(stand, stay=n, forever=True)
+                    moves_on = False
+                except NoPlan:
+                    # Someone has booked this cell for later (usually the runner, which books its
+                    # route far ahead). Stop anyway if there is time, and move on before they come.
+                    if not self.tuning.quick_stops:
+                        raise
+                    chain = Chain(f, robot, now)
+                    chain.walk_to(stand, stay=n)
+                    moves_on = True
                 if not self._pickable(pallet, chain.t, chain.t + n - 1):
                     continue
                 self._pick(chain, pallet, n)
+                if moves_on:
+                    chain.walk(self.lane_cells[me.lane], forever=True)
                 chain.commit()
             except NoPlan:
                 continue
@@ -485,7 +537,8 @@ class Solver:
         # inside that lane, and with pallets on both sides it fills the lane's width: it can't
         # pass a robot. So if it has work in this lane, wait at the end farther from that work.
         row_above = LANES[me.lane][0] - 1
-        trip = [*self.trip.collect, *self.trip.held] if self.trip else []
+        t = self.trip
+        trip = [*t.park, *t.collect, *t.held, *(q for q, _ in t.parked)] if t else []
         coming_for = [
             self.slot[p][0] for p in [*trip, *(p for p, _ in me.stops)] if self.slot[p][1] == row_above
         ]
@@ -535,11 +588,9 @@ class Solver:
         if me.order is not None:
             # Mid-order. Holding items doesn't stop it hauling pallets, so break off for anyone waiting.
             return self._run(now) if someone_is_stuck else self._work_lane(RUNNER, now)
-        busy = (
-            not self.tuning.floater
-            or not self.unassigned
-            or self._most_urgent(self.tuning.float_margin) is not None
-        )
+        refill_due = self._most_urgent(self.tuning.float_margin) is not None
+        # Two robots can't share a one-cell lane, so with narrow lanes the runner only refills.
+        busy = NARROW or not self.tuning.floater or not self.unassigned or refill_due
         if busy:
             return self._run(now)
         me.side = "L" if f.robot_cell[RUNNER][0] < WIDTH / 2 else "R"
@@ -600,7 +651,7 @@ class Solver:
         Only rows 1-4: a robot dragging pallets on both sides is three cells wide, and the
         corridors beside lane 1 are narrowed by the wall pallets.
         """
-        if first in self.wall_side or self.slot[first][1] == ROW_Y[0]:
+        if NARROW or first in self.wall_side or self.slot[first][1] == ROW_Y[0]:
             return []
         row = self.slot[first][1]
         low = []
@@ -628,8 +679,10 @@ class Solver:
                         return False
                 return False
             # The most urgent pallet is collected last and put back first: it is away the shortest.
-            self.trip = Trip(collect=[*self._companions(first), first])
+            self.trip = Trip(collect=[*self._companions(first), first], park=self._in_the_way(first))
         trip = self.trip
+        if trip.park:
+            return self._park(now, trip)
         if trip.collect:
             if self._collect(now, trip):
                 trip.tries = 0
@@ -650,6 +703,8 @@ class Solver:
                 return False
             trip.refilled = True
             return True
+        if not trip.held:
+            return self._restore(now, trip)
         if self._put_back(now, trip):
             trip.tries = 0
             return True
@@ -724,16 +779,87 @@ class Solver:
                     chain.dock(pallet)
                 chain.walk_to((sx, sy + 1), stay=1, forever=True, limit=12000)  # push it up into its slot
             chain.undock(pallet)
+            back_at = chain.t
+            if NARROW:  # a robot resting in a one-cell lane blocks it: step out to the open floor
+                chain.walk([(x, PARK_Y + 1) for x in range(WIDTH)], forever=True, limit=12000)
             chain.commit()
         except NoPlan:
             return False
         self.stock[pallet] = self.cap[pallet]
-        self.ready_at[pallet] = chain.t
+        self.ready_at[pallet] = back_at
         self.gone_at[pallet] = INF
         self.starved.discard(pallet)
         self.refills += 1
         trip.held.remove(pallet)
-        if not trip.held:
+        if not trip.held and not trip.parked:
+            self.trip = None
+            self.trips += 1
+        return True
+
+    # -- narrow lanes: a pallet leaves its row sideways, through the nearest open end ----------
+
+    def _in_the_way(self, pallet: int) -> list[int]:
+        """The pallets between this one and the nearest open end of its stretch, outermost first."""
+        x, y = self.slot[pallet]
+        if not NARROW or pallet in self.wall_side or y == ROW_Y[-1]:
+            return []  # wall pallets and the bottom row are reached directly
+        run = next(r for r in stretches() if x in r)
+        outward = range(run[0], x) if x - run[0] <= run[-1] - x else range(run[-1], x, -1)
+        between = [self.at_slot[xx, y] for xx in outward if (xx, y) in self.at_slot]
+        return [q for q in between if self.ready_at[q] != INF and self.gone_at[q] == INF]
+
+    def _park(self, now: int, trip: Trip) -> bool:
+        """Take the outermost pallet that is in the way and set it down on the open floor.
+
+        If it is itself getting low, set it down on the bottom row instead: it comes back full.
+        """
+        f = self.fleet
+        pallet = trip.park[0]
+        sx, sy = self.slot[pallet]
+        still_needed = self.remaining[self.sku[pallet]] * self.share[pallet] * self.tuning.enough
+        refill = self.stock[pallet] < min(still_needed, 0.6 * self.cap[pallet])
+        row = BOTTOM if refill else PARK_Y + 1
+        chain = Chain(f, RUNNER, now)
+        try:
+            chain.walk_to((sx, sy + 1), stay=2)
+            chain.wait_until(max(self.last_pick[pallet] + 1, self.ready_at[pallet]))
+            chain.dock(pallet)
+            docked_at = chain.t - 1
+            chain.walk([(x, row) for x in range(1, WIDTH - 1)], stay=1, forever=True, limit=12000)
+            chain.undock(pallet)
+            chain.commit()
+        except NoPlan:
+            return False
+        self.gone_at[pallet] = docked_at
+        trip.park.pop(0)
+        trip.parked.append((pallet, refill))
+        return True
+
+    def _restore(self, now: int, trip: Trip) -> bool:
+        """Put back the innermost pallet that was set aside."""
+        f = self.fleet
+        pallet, refilled = trip.parked[-1]
+        px, py = f.pallet_cell[pallet]
+        sx, sy = self.slot[pallet]
+        chain = Chain(f, RUNNER, now)
+        try:
+            chain.walk_to((px, py + 1), stay=1)
+            chain.dock(pallet)
+            chain.walk_to((sx, sy + 1), stay=1, forever=True, limit=12000)
+            chain.undock(pallet)
+            back_at = chain.t
+            chain.walk([(x, PARK_Y + 1) for x in range(WIDTH)], forever=True, limit=12000)
+            chain.commit()
+        except NoPlan:
+            return False
+        if refilled:
+            self.stock[pallet] = self.cap[pallet]
+            self.refills += 1
+        self.ready_at[pallet] = back_at
+        self.gone_at[pallet] = INF
+        self.starved.discard(pallet)
+        trip.parked.pop()
+        if not trip.parked:
             self.trip = None
             self.trips += 1
         return True
