@@ -127,3 +127,15 @@ Branch coverage went from 89% to 100%. We set the threshold at 95%, not 100%. It
 **Checking a number we'd already written down.** The note first said "13 SKUs never need a refill", quoting milestone 1's entry. Re-deriving it with the parser showed that 13 is the count of SKUs needing less than *one* pallet. Counting every pallet of each SKU, **56 of 100 SKUs never need a refill at all**: their starting stock covers all demand. Replenishment is a problem for under half the SKUs, dominated by a few high runners. That's a reminder to re-derive figures rather than quote them, even our own.
 
 **A guardrail surprise along the way.** Branching from the latest `main` silently left `.github/protected-files.sha256` at its *old* contents in this sandbox. The session's lock hook had made the old file immutable, so `git checkout` couldn't replace it, and `test_manifest_pins_the_vendored_testbench_original` went red locally. That's the checksum layer catching a stale working copy, as designed. The committed manifest was fine. We staged files by name so the stale copy couldn't sneak into a commit, verified the branch in a clean checkout, and left the lock alone: unlocking is the user's call.
+
+---
+
+## Interlude: leaning the rows apart
+
+**Prompt:** `fleet.measure` showed the pickers spending 23.3 moves per order just switching between the two pallet rows of their lane. Every row put its busiest SKUs in the middle, so mid-lane both rows held what nearly every order needs. The idea (issue #27): make alternate rows lean opposite ways, busiest SKUs toward the left in the three-pallet rows and toward the right in the two-pallet rows, so in each half of a lane one row does most of the work.
+
+**We measured a dial, not a single switch.** One parameter sets how far each row's busiest point sits from the centre. Ten settings, every score confirmed by the referee: the score fell steadily from 52,986 to **45,210 (−15%)**, and row switches from 23.3 to 14.0. Keeping the four busiest SKUs central and leaning the rest did worse (49,314). The table is in `fleet/README.md`.
+
+**The score kept improving after row switches stopped.** Row switches flattened at about 14 per order a third of the way along the dial; the rest of the gain came from less backtracking and much less waiting. The measuring tool counts waiting as "idle" but can't say what the pickers were waiting for, so we report it as unexplained rather than guess.
+
+**Leaning all the way deadlocked the solver.** With the busiest SKUs in the very end columns, the run stopped at about timestep 9,800. Dumping the solver's state showed a swap: the runner stood on the cell a picker needed, the picker stood on the cell the runner needed, and every other picker was waiting on an empty pallet the runner could no longer reach. That's a bug in the planning, not the layout, and the runner code belonged to another agent's branch, so we documented it instead of fixing it here. The layout we kept is one column short of that cliff, and the full-run test pins its score, so a change elsewhere that tips it over will show up.

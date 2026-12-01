@@ -50,6 +50,22 @@ ZONE_BOTTOM = (
 STAGING_Y = 18  # staged pallets wait here, each with a free cell to its south
 
 
+def column_order(n: int) -> list[int]:
+    """The shelf columns for SKUs with n pallets, the column for the most-demanded SKU first.
+
+    Alternate rows lean opposite ways: the three-pallet rows (0, 2, 4) keep their busiest SKUs
+    near the left end, the two-pallet rows (1, 3) near the right. In either half of a lane, one
+    of its two rows then holds most of what an order needs, so a picker crossing it switches
+    rows less (23.3 switches per order down to 14.0 when this was measured).
+
+    The busiest point sits 1.5 columns in from the end rather than at it. Leaning all the way
+    to the end (or 0.5 columns in) deadlocks the runner and a picker at the lane's end: each
+    stands on the cell the other wants. See fleet/README.md.
+    """
+    busiest = SHELF_X[0] + 1.5 if n == 3 else SHELF_X[-1] - 1.5
+    return sorted(SHELF_X, key=lambda x: (abs(x - busiest), x))
+
+
 @dataclass
 class Picker:
     lane: int
@@ -97,13 +113,12 @@ class Solver:
         wl = self.wl
         copies = {sku: len(ps) for sku, ps in wl.pallets_by_sku.items()}
         rows_for = {3: (0, 2, 4), 2: (1, 3)}
-        # Popular SKUs go in the middle of a row: every sweep passes the middle.
-        centre_out = sorted(SHELF_X, key=lambda x: abs(x - (WIDTH - 1) / 2))
         column: dict[int, int] = {}
         for n in (3, 2):
             skus = sorted((s for s in copies if copies[s] == n), key=lambda s: -wl.total_demand[s])
-            assert len(skus) <= len(centre_out), "a pallet row can't hold this many SKUs"
-            column.update(zip(skus, centre_out, strict=False))
+            order = column_order(n)
+            assert len(skus) <= len(order), "a pallet row can't hold this many SKUs"
+            column.update(zip(skus, order, strict=False))
         # Pallets standing where the shelf will be are assigned first, so they get the top rows
         # where possible: those can be filled before the zone is cleared.
         taken: Counter[int] = Counter()
