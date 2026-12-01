@@ -7,3 +7,6 @@ __pycache__/
 .coverage
 .coverage.*
 htmlcov/
+
+# Generated solution files (see fleet/README.md).
+solutions/
