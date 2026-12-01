@@ -113,6 +113,70 @@ def _strip_heredoc_bodies(command: str) -> str:
     return "\n".join(kept)
 
 
+ANSI_C_SIMPLE_ESCAPES = {
+    "a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n", "r": "\r",
+    "t": "\t", "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?",
+}  # fmt: skip
+ANSI_C_NUMERIC_ESCAPE_RE = re.compile(r"x[0-9A-Fa-f]{1,2}|[0-7]{1,3}")
+
+
+def _decode_ansi_c(body: str) -> str:
+    """Decode the backslash escapes of a `$'...'` body the way bash does (unknown ones stay literal)."""
+    out: list[str] = []
+    i = 0
+    while i < len(body):
+        if body[i] != "\\" or i + 1 == len(body):
+            out.append(body[i])
+            i += 1
+        elif body[i + 1] in ANSI_C_SIMPLE_ESCAPES:
+            out.append(ANSI_C_SIMPLE_ESCAPES[body[i + 1]])
+            i += 2
+        elif m := ANSI_C_NUMERIC_ESCAPE_RE.match(body, i + 1):
+            digits = m.group()
+            code = int(digits[1:], 16) if digits[0] == "x" else int(digits, 8)
+            out.append(chr(code & 0xFF) if code else "")  # bash stops a string at NUL; drop it
+            i = m.end()
+        else:
+            out.append(body[i : i + 2])
+            i += 2
+    return "".join(out)
+
+
+def _rewrite_ansi_c_strings(command: str) -> str:
+    """Rewrite bash's `$'...'` strings as ordinary single-quoted strings.
+
+    shlex doesn't know `$'...'`, so `$'don\\'t'` would look unbalanced. Only a `$'` outside
+    any other quoting starts one; plain '...' and "..." strings are left untouched. An
+    unterminated `$'` is left as is, so the caller still fails closed on it.
+    """
+    out: list[str] = []
+    i, n = 0, len(command)
+    quote = ""  # the quote character we're inside, or ""
+    while i < n:
+        ch = command[i]
+        if quote == "'":
+            quote = "" if ch == "'" else quote
+        elif ch == "\\" and i + 1 < n:
+            out.append(command[i : i + 2])
+            i += 2
+            continue
+        elif quote == '"':
+            quote = "" if ch == '"' else quote
+        elif ch in "'\"":
+            quote = ch
+        elif command.startswith("$'", i):
+            j = i + 2
+            while j < n and command[j] != "'":
+                j += 2 if command[j] == "\\" else 1
+            if j < n:
+                out.append(shlex.quote(_decode_ansi_c(command[i + 2 : j])))
+                i = j + 1
+                continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 def _is_separator(token: str) -> bool:
     """`;`, `&&`, `|`, `||`, `&`, parentheses and unquoted newlines all end a simple command."""
     return bool(token) and set(token) <= set(";&|()\n")
@@ -124,7 +188,8 @@ def _segments(command: str) -> Iterator[list[str]]:
     The whole command is tokenized at once, so quoted strings may span lines
     (multi-line `python -c` scripts, commit messages). Unquoted newlines separate commands.
     """
-    lexer = shlex.shlex(_strip_heredoc_bodies(command), posix=True, punctuation_chars=";&|()<>\n")
+    text = _rewrite_ansi_c_strings(_strip_heredoc_bodies(command))
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|()<>\n")
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
     lexer.commenters = ""

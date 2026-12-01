@@ -24,6 +24,7 @@ Guardrails enforce this in layers (README, "Guardrails", has details): `permissi
 ## Working agreements
 
 - **Branches:** name them for what they do: `feat/...`, `fix/...`, `chore/...`, `docs/...`, `test/...`. One topic per branch and PR.
+  - If a branch is poorly named (for example a session-generated name) and the user reminds you to follow this convention, rename it with `git branch -m`. If that rename succeeds, you may delete the old poorly named branch, including its remote copy once the renamed branch is pushed. Without that reminder, don't delete branches.
 - **PRs:** the user reviews and merges. Never merge, and never approve, a PR yourself.
 - **History: rebase in private, merge in public.** While a branch is unmerged, it's a draft, so keep its history clean and meaningful.
   - Respond to code review by **amending or rebasing**, never by stacking "fix typo in previous commit"-style commits. Use `git commit --amend` for the latest commit; for an older one, use `git commit --fixup=<sha>` then `GIT_SEQUENCE_EDITOR=: git rebase -i --autosquash origin/main` (non-interactive, which works for agents).

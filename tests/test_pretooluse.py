@@ -113,6 +113,11 @@ BLOCKED_COMMANDS = [
     "echo ok\nrm PROJECT_INSTRUCTIONS.md",
     "python3 guardrails/lock.py --unlock",
     "echo 'unbalanced > PROJECT_INSTRUCTIONS.md",
+    "printf $'x\\n' > worklists/BIG_ORDER.txt",
+    "echo $'a' >> PROJECT_INSTRUCTIONS.md",
+    "bash -c $'rm PROJECT_INSTRUCTIONS.md'",
+    "echo $'it\\'s' > PROJECT_INSTRUCTIONS.md",
+    "echo $'unterminated > PROJECT_INSTRUCTIONS.md",
     # Heredoc bodies are skipped, but the marker line's redirect still counts...
     "cat > worklists/BIG_ORDER.txt <<'EOF'\n1\n5 5\nEOF",
     # ...and commands after the heredoc's terminator are still checked.
@@ -138,6 +143,9 @@ ALLOWED_COMMANDS = [
     "rm -rf src/__pycache__",
     "sed -n '1,10p' worklists/BIG_ORDER.txt",
     "echo 'unbalanced quote",
+    "gh api repos/o/r/issues/1/comments -f body=$'see .github/protected-files.sha256\\nthanks'",
+    "echo $'don\\'t edit worklists/BIG_ORDER.txt'",
+    "echo $'\\x41\\101\\u\\q\\0 \\a\\e\\t\\\\\\\"' \"$'x'\" '$'\\''y' \\$'z'",
     "python3 guardrails/lock.py",
     # Regression: quoted strings spanning lines used to be split per line, look
     # unbalanced, and trip the fail-closed fallback. (Found when the hook blocked its author.)
