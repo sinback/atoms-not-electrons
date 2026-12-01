@@ -15,10 +15,12 @@ not as open-source software. No open-source license applies.
       to them.
 
    b. Any code or other material copied from, or derived from, third-party
-      sources, including code publicly served at atomsnotelectrons.com.
-      That material remains the property of its respective owners and is
-      subject to their terms, if any. The copyright holder did not write it
-      and makes no claim to it.
+      sources, including code publicly served at atomsnotelectrons.com (the
+      "License" section of vendor/ti-testbench/README.md lists which files
+      this covers). That material remains the property of its respective owners
+      and is subject to their terms, if any. The copyright holder did not write
+      it and makes no claim to it, including to versions of it adapted in this
+      repository, such as readable ports.
 
 2. Permitted use
 
