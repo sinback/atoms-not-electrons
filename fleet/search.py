@@ -69,11 +69,16 @@ def mutate(tuning: Tuning, rng: random.Random) -> Tuning:
     return replace(tuning, **changes)
 
 
-def score(tuning: Tuning) -> int | None:
-    """The solver's score with this tuning, or None if the run got stuck."""
+def score(trial: tuple[Tuning, int]) -> int | None:
+    """The solver's score with this tuning, or None if the run got stuck or can no longer win.
+
+    A run is abandoned once it passes `to_beat` timesteps: it has already lost, and a tuning
+    that livelocks would otherwise run for minutes.
+    """
+    tuning, to_beat = trial
     solver = Solver(load_worklist(WORKLIST), tuning)
     try:
-        solver.solve()
+        solver.solve(give_up_at=to_beat)
     except RuntimeError:
         return None
     return solver.done_at
@@ -99,12 +104,13 @@ def main(argv: list[str] | None = None) -> int:
     trials = 0
     with ProcessPoolExecutor(args.workers) as pool, args.log.open("a") as log:
         if best_score is None:
-            best_score = score(best)
+            best_score = score((best, 10**9))
             log.write(json.dumps({"score": best_score, "tuning": asdict(best)}) + "\n")
             print(f"start: {best_score}", flush=True)
         while time.time() < deadline:
             batch = [mutate(best, rng) for _ in range(args.workers)]
-            for tuning, result in zip(batch, pool.map(score, batch), strict=True):
+            results = pool.map(score, [(tuning, best_score) for tuning in batch])
+            for tuning, result in zip(batch, results, strict=True):
                 trials += 1
                 log.write(json.dumps({"score": result, "tuning": asdict(tuning)}) + "\n")
                 if result is not None and result < best_score:
