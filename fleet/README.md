@@ -1,6 +1,6 @@
 # Fleet: four checkout lanes and a refill runner
 
-The first solution that uses all five robots. **Score: 47,765 timesteps**, accepted by the vendored referee and by the strict simulator (the single-robot supermarket in `naive/` scores 172,541).
+The first solution that uses all five robots. **Score: 45,691 timesteps**, accepted by the vendored referee and by the strict simulator (the single-robot supermarket in `naive/` scores 172,541).
 
 ```bash
 PYTHONPATH=src python3 -m fleet                         # about 2 minutes; writes solutions/fleet_lanes.txt
@@ -12,6 +12,7 @@ node vendor/ti-testbench/cli.mjs solutions/fleet_lanes.txt
 - **Shared shelves.** Five rows of pallets across the top with a lane between each pair. A lane's robot reaches the row above and the row below, so each pallet serves two lanes.
 - **Why four lanes.** The Big Order has 45 SKUs with three pallets, 50 with two and 5 with one. Rows alternate "three-pallet" SKUs and "two-pallet" SKUs, which gives exactly four lanes full coverage and uses all 240 pallets. The 5 single-pallet SKUs stand against the side walls, beside the corridors every robot uses to fulfill.
 - **One sweep per order.** A picker crosses its lane once, alternating direction, and fulfills at whichever end it finishes.
+- **Orders bid for pickers.** When a picker is free, every waiting order bids what it would cost that lane right now: a lot for each pallet that is away or too low, a little for each pallet it would drain. The cheapest order wins (`Solver._choose_order`). Orders in the file are independent, so any order can go to any lane at any time.
 - **A runner refills, up to three pallets per trip.** The fifth robot pulls a nearly empty pallet down out of its row (lanes are two cells wide so that it can), re-grips it onto its west or east side, collects up to two more from the same row, and takes them all to the bottom row. The most urgent pallet is collected last and put back first, so it is away the shortest.
 - **Setup uses re-gripping.** Each pallet is pulled out of its rack sideways, re-gripped from below (`docs/design/docking-geometry.md`) and pushed up into its slot, so slots can be filled in any order by all five robots at once.
 - **No collisions by construction.** A robot books every cell it (and any pallet it drags) will occupy, for every timestep of its next few moves. Robots planning later route around the bookings. Nothing is re-planned. See `core.py`.
@@ -23,7 +24,8 @@ The layout is drawn at the top of `lanes.py`.
 | Version | Score | What changed |
 |---|---|---|
 | Four lanes, runner carries one pallet | 52,986 | 253 refills in 253 trips; the runner was busy the whole run and pickers waited on it |
-| Runner carries up to three | **47,765** | 269 refills in 121 trips |
+| Runner carries up to three | 47,765 | 269 refills in 121 trips |
+| Orders bid for free pickers | **45,691** | Idle time per order 14.1 -> 9.5, backtracking 10.4 -> 7.4; 258 refills in 114 trips |
 
 ## Measuring a solution
 
@@ -35,8 +37,7 @@ prints, per order and per lane, how many timesteps the pickers spend picking, cr
 
 ## Known weaknesses (the next rungs)
 
-- **Pickers walk about 100 moves per order,** against 65 picks: the sweep across the lane (about 54), the zigzag between a lane's two rows, and the corridor trips to row 0. This is now the largest cost.
-- **Orders are handed out in file order.** Nothing matches an order to the lane whose stock suits it, so pickers still wait for pallets that are away.
+- **Pickers walk about 97 moves per order,** against 65 picks (measured with `fleet.measure`): 52 crossing the lane, 23 switching between its two rows, 14 in the corridors and 7 backtracking. They stand idle for another 9.5. Walking is now the largest cost.
 - **Rows 0 and the wall pallets still travel one per trip:** the corridors beside lane 1 are too narrow for a robot with a pallet on each side.
 - **The solver is specific to the Big Order's pallet counts** (45 / 50 / 5). It asserts if a row can't hold its SKUs.
 
