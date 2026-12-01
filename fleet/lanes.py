@@ -654,7 +654,8 @@ class Solver:
 
     # -- the clock -------------------------------------------------------------------
 
-    def solve(self, setup_only: bool = False) -> Fleet:
+    def solve(self, setup_only: bool = False, give_up_at: int = MAX_TIMESTEPS) -> Fleet:
+        """Run to completion. Raises RuntimeError if stuck, or if still going at `give_up_at`."""
         f = self.fleet
         robots = range(len(self.wl.robots))
         now = 0
@@ -684,7 +685,7 @@ class Solver:
                 raise RuntimeError(
                     f"stuck at timestep {now}: {self.fulfilled} orders done, {len(self.jobs)} jobs left"
                 )
-            if now > MAX_TIMESTEPS:
+            if now > give_up_at:
                 raise RuntimeError(f"still running at timestep {now}: {self.fulfilled} orders done")
             if self.progress and now // 2000 != self._shown:
                 self._shown = now // 2000

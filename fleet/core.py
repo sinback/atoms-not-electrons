@@ -28,6 +28,7 @@ Cell = tuple[int, int]
 INF = 10**9
 WIDTH, HEIGHT = 60, 40
 STEPS = ((1, 0), (-1, 0), (0, 1), (0, -1))
+PATIENCE = 64  # a walk gives up at once if its goal is booked this long past the earliest arrival
 DETOUR = 12  # how far beyond the shortest route a walk may wander around something in its way
 
 
@@ -257,12 +258,27 @@ class Chain:
         dist = self._distances(goals)
         if self.pos not in dist:
             raise NoPlan("no route")
+        horizon = self.t + dist[self.pos] + 150
+        if forever:
+            # A chain can't end on a cell someone has booked for later. Waiting nearby for the
+            # booking to pass works for short waits; for long ones the search only burns time
+            # before failing, so give up at once and let the robot try again later.
+            f = self.fleet
+            saved = self.pos
+            soonest = INF
+            for goal in goals:
+                self.pos = goal
+                soonest = min(soonest, max(f.last_booking.get(c, -1) for c in self._shape(goal)) + 1)
+            self.pos = saved
+            if soonest - (self.t + dist[self.pos]) > PATIENCE:
+                raise NoPlan("the goal is booked for too long")
+        if self._walk_straight(goals, dist, stay, forever):
+            return
         start = (self.pos, self.t)
         came: dict[tuple[Cell, int], tuple[Cell, int]] = {}
         frontier = [(dist[self.pos], 0, self.pos, self.t)]
         seen = {start}
         tie = 0
-        horizon = self.t + dist[self.pos] + 150
         while frontier and len(seen) < limit:
             _, _, pos, t = heapq.heappop(frontier)
             if pos in goals:
@@ -293,6 +309,35 @@ class Chain:
                 tie += 1
                 heapq.heappush(frontier, (t + 1 + dist[nxt], tie, nxt, t + 1))
         raise NoPlan("no route in time")
+
+    def _walk_straight(self, goals: frozenset[Cell], dist: dict[Cell, int], stay: int, forever: bool) -> bool:
+        """The common case: follow the field downhill with no waiting. False if anything is in the way.
+
+        Most walks are a picker moving a few cells along an empty lane. When a shortest route
+        is free at every step, it is also the earliest arrival, so the timed search isn't needed.
+        """
+        pos, t = self.pos, self.t
+        path = []
+        while pos not in goals:
+            here = dist[pos]
+            for dx, dy in STEPS:
+                nxt = (pos[0] + dx, pos[1] + dy)
+                if dist.get(nxt, INF) < here and self._can_be_at(nxt, t + 1, pos):
+                    break
+            else:
+                return False
+            path.append(nxt)
+            pos, t = nxt, t + 1
+        saved = (self.pos, self.t)
+        self.pos, self.t = pos, t
+        ok = self.can_stay(stay, forever) if (stay or forever) else True
+        self.pos, self.t = saved
+        if not ok:
+            return False
+        for cell in path:
+            self.acts.append((self.t, "move", cell))
+            self._advance(cell)
+        return True
 
     def walk_to(self, goal: Cell, stay: int = 0, forever: bool = False, limit: int = 6000) -> None:
         self.walk([goal], stay, forever, limit)
