@@ -297,6 +297,16 @@ With a search that wants hundreds of runs, speed mattered again.
 
 A run takes about 14.5 seconds. We talked about rewriting the solver in Rust, which would be far faster, and decided against it for now: the design is still changing, and this code's hard part is its deadlock behaviour, which is easy to break in a port.
 
+### Checked against numbers we already had: placing SKUs that go together
+
+While brainstorming narrower lanes, sinback proposed crunching the order list to place SKUs that are ordered together next to each other, so that a robot could grab both from one spot. Two parts of that needed correcting, and one part was already measured.
+
+- **A robot can't take two items in one timestep.** The rules allow one action per robot per timestep, and a pick takes one item. What a lane one cell wide would give is one *standing cell* touching two pallets, above and below. That saves moves, not picks.
+- **The orders have no SKUs that go together.** We had looked for exactly this when first studying the worklist. Consecutive orders overlap as much as random pairs of orders do (a Jaccard similarity of 0.312 either way). For pairs of SKUs that each appear in more than 40 orders, how often they appear together ranges from 0.70 to 1.46 times what chance predicts, with a standard deviation of 0.08. The only structure is popularity: some SKUs are in nearly every order.
+- **And in a lane crossed end to end, which SKUs share a column doesn't change the distance.** Pairing would reduce the number of stops, and in a one-cell-wide lane a stop costs nothing beyond its picks.
+
+So we didn't pursue it. The row lean worked for a different reason: it reduced switching between a lane's two rows, which is a cost that a one-cell-wide lane doesn't have at all.
+
 ### Ideas we set aside, and why
 
 - **Deep learning.** The problem is small, fully known and deterministic, with an exact simulator. A learned policy would spend enormous compute rediscovering what the layout encodes, and couldn't be checked by reading it. Search over a handful of numbers is the sane version.
@@ -306,6 +316,7 @@ A run takes about 14.5 seconds. We talked about rewriting the solver in Rust, wh
 - **A tanker for the busiest SKUs, a fourth pallet per refill trip, and refills planned around a fixed order sequence.** See "The tanker we didn't build": refilling is now worth 3% in total.
 - **Pickers carrying the busiest pallets with them.** It would need four copies of each such SKU, and the busiest have three.
 - **Rewriting the solver in Rust.** Not yet; see above.
+- **Placing SKUs that are ordered together side by side.** The orders have no such pairs; see above.
 - **An ASCII visualizer.** Dropped earlier; this milestone was debugged with state dumps, action counts and the referee.
 
 ### Where this leaves us
