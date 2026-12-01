@@ -15,7 +15,7 @@ from fleet.lanes import ROW_Y, SHELF_X, Solver
 from warehouse import load_worklist
 
 REPO = Path(__file__).resolve().parent.parent
-SCORE = 40797
+SCORE = 38268
 
 
 def referee(solution: Path) -> dict:

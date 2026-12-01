@@ -28,6 +28,7 @@ def main(argv: list[str] | None = None) -> int:
     args.output.write_text(solver.fleet.solution_text())
     print(
         f"{solver.done_at} timesteps, {solver.refills} refills in {solver.trips} trips, "
+        f"{solver.floated} orders picked by the runner, "
         f"{solver.fleet.searches} path searches -> {args.output}"
     )
     return 0

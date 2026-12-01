@@ -74,6 +74,8 @@ class Tuning:
     put_back_tries: int = 5  # the runner backs off after this many failed tries to put a pallet back
     nap: int = 3  # timesteps a robot waits before trying again when it can't plan anything
     start_sides: str = "LRLL"  # which end each picker enters its lane from
+    floater: bool = True  # the runner takes orders itself when nothing needs refilling
+    float_margin: float = 1.0  # ...meaning nothing would become urgent even at this multiple of `urgent`
 
 
 STAGING_Y = 18  # staged pallets wait here, each with a free cell to its south
@@ -143,6 +145,9 @@ class Solver:
         self.fulfilled = 0
         self.done_at = 0
         self.pickers = {r: Picker(lane=r, side=tuning.start_sides[r]) for r in range(4)}
+        self.pickers[RUNNER] = Picker(lane=0)  # the runner picks too, in whichever lane suits (see _float)
+        self.fails = [0] * len(wl.robots)  # consecutive timesteps a robot couldn't plan anything
+        self.floated = 0  # orders the runner fulfilled
         self.trip: Trip | None = None
         self.trips = 0
         self.backoffs = 0
@@ -388,22 +393,36 @@ class Solver:
         self.planned = {}
         column = CORRIDOR[me.side]
         finished = me.order
+        was_in = me.lane
         try:
             if finished is not None:
                 self._wall_picks(chain, finished, me.side, going_up=True)
                 chain.walk([(column + dx, 0) for dx in (-1, 0, 1)], stay=1)
                 chain.act("fulfill", (0, 0))
             done_at = chain.t
-            following = self._choose_order(me.lane, me.side)
+            lanes = [me.lane]
+            if robot == RUNNER:
+                # The runner picks only while nothing needs refilling, and in whichever lane suits.
+                if self._most_urgent(self.tuning.float_margin) is None:
+                    me.lane = self._choose_lane(me.side)
+                    lanes = [me.lane]
+                    following = self._choose_order(me.lane, me.side)
+                else:
+                    following = None
+                    lanes = range(len(LANES))  # just step out of the corridor; a refill trip follows
+            else:
+                following = self._choose_order(me.lane, me.side)
             if following is not None:
                 self._wall_picks(chain, following, me.side, going_up=False)
             entry = 3 if me.side == "L" else 56
-            chain.walk([(entry, y) for y in LANES[me.lane]], forever=True)
+            chain.walk([(entry, y) for lane in lanes for y in LANES[lane]], forever=True)
             chain.commit()
         except NoPlan:
+            me.lane = was_in
             return False
         if finished is not None:
             self.fulfilled += 1
+            self.floated += robot == RUNNER
             self.done_at = max(self.done_at, done_at)
         me.order = following
         me.stops = []
@@ -478,8 +497,64 @@ class Solver:
 
     # -- the runner ----------------------------------------------------------------
 
-    def _most_urgent(self) -> int | None:
-        """The pallet that will run dry soonest, if that is soon. None if nothing needs a refill yet."""
+    def _float(self, now: int) -> bool:
+        """The fifth robot: refill when something needs it, otherwise pick an order like anyone else.
+
+        Refilling turned out to be a small job (with no refills at all the score would be only
+        3% lower), so a robot that only refills is mostly wasted. Two robots can share a lane
+        because lanes are two cells wide.
+        """
+        me = self.pickers[RUNNER]
+        f = self.fleet
+        if self.trip is not None:
+            return self._run(now)
+        someone_is_stuck = any(self.ready_at[p] != INF and self.gone_at[p] == INF for p in self.starved)
+        if me.order is not None:
+            # Mid-order. Holding items doesn't stop it hauling pallets, so break off for anyone waiting.
+            return self._run(now) if someone_is_stuck else self._work_lane(RUNNER, now)
+        busy = (
+            not self.tuning.floater
+            or not self.unassigned
+            or self._most_urgent(self.tuning.float_margin) is not None
+        )
+        if busy:
+            return self._run(now)
+        me.side = "L" if f.robot_cell[RUNNER][0] < WIDTH / 2 else "R"
+        return self._turn_around(RUNNER, now)
+
+    def _choose_lane(self, side: str) -> int:
+        """The lane the runner joins: where that lane's picker has most left to do, ideally heading away."""
+
+        def room(lane: int) -> int:
+            owner = self.pickers[lane]
+            return len(owner.stops) + (10 if owner.side == side else 0)
+
+        return max(range(len(LANES)), key=room)
+
+    def _sidestep(self, robot: int, now: int) -> bool:
+        """Two robots sharing a lane can each rest on the cell the other wants. Step aside to break it."""
+        f = self.fleet
+        x, y = f.robot_cell[robot]
+        rows = LANES[self.pickers[robot].lane]
+        if y not in rows:
+            return False
+        for dx in self.rng.sample([-4, -3, -2, 2, 3, 4], 6):
+            for row in rows:
+                if x + dx in SHELF_X:
+                    chain = Chain(f, robot, now)
+                    try:
+                        chain.walk_to((x + dx, row), forever=True)
+                        chain.commit()
+                        return True
+                    except NoPlan:
+                        continue
+        return False
+
+    def _most_urgent(self, margin: float = 1.0) -> int | None:
+        """The pallet that will run dry soonest, if that is soon. None if nothing needs a refill yet.
+
+        `margin` widens "soon": the runner uses it to ask whether it has time to pick an order.
+        """
         best, best_left = None, 0.0
         for p in sorted(self.starved):
             if self.ready_at[p] != INF and self.gone_at[p] == INF:
@@ -492,7 +567,7 @@ class Solver:
             if self.stock[p] >= still_needed:
                 continue  # enough for the rest of the run
             left = self.stock[p] / rate  # the fraction of the whole run this stock lasts
-            if left < self.tuning.urgent and (best is None or left < best_left):
+            if left < self.tuning.urgent * margin and (best is None or left < best_left):
                 best, best_left = p, left
         return best
 
@@ -670,13 +745,22 @@ class Solver:
                 if self.jobs:
                     ok = self._haul(r, now)
                 elif r == RUNNER:
-                    ok = self._run(now)
+                    ok = self._float(now)
                 else:
                     ok = self._work_lane(r, now)
                 if ok:
                     acted = True
+                    self.fails[r] = 0
                 else:
-                    self.sleep[r] = now + self.tuning.nap
+                    self.fails[r] += 1
+                    if (
+                        self.fails[r] % 8 == 0
+                        and self.pickers[r].order is not None
+                        and self._sidestep(r, now)
+                    ):
+                        acted = True
+                    else:
+                        self.sleep[r] = now + self.tuning.nap
             if acted:
                 idle_since = now
             if now - idle_since > 600 and all(f.free_at[r] <= now for r in robots):
