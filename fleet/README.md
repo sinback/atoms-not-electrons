@@ -1,6 +1,6 @@
 # Fleet: four checkout lanes and a refill runner
 
-The first solution that uses all five robots. **Score: 45,691 timesteps**, accepted by the vendored referee and by the strict simulator (the single-robot supermarket in `naive/` scores 172,541).
+The first solution that uses all five robots. **Score: 42,138 timesteps**, accepted by the vendored referee and by the strict simulator (the single-robot supermarket in `naive/` scores 172,541).
 
 ```bash
 PYTHONPATH=src python3 -m fleet                         # about 2 minutes; writes solutions/fleet_lanes.txt
@@ -11,6 +11,7 @@ node vendor/ti-testbench/cli.mjs solutions/fleet_lanes.txt
 
 - **Shared shelves.** Five rows of pallets across the top with a lane between each pair. A lane's robot reaches the row above and the row below, so each pallet serves two lanes.
 - **Why four lanes.** The Big Order has 45 SKUs with three pallets, 50 with two and 5 with one. Rows alternate "three-pallet" SKUs and "two-pallet" SKUs, which gives exactly four lanes full coverage and uses all 240 pallets. The 5 single-pallet SKUs stand against the side walls, beside the corridors every robot uses to fulfill.
+- **Rows lean opposite ways.** The three-pallet rows keep their busiest SKUs near the left end, the two-pallet rows near the right, so in each half of a lane a picker mostly picks from one row and rarely switches.
 - **One sweep per order.** A picker crosses its lane once, alternating direction, and fulfills at whichever end it finishes.
 - **Orders bid for pickers.** When a picker is free, every waiting order bids what it would cost that lane right now: a lot for each pallet that is away or too low, a little for each pallet it would drain. The cheapest order wins (`Solver._choose_order`). Orders in the file are independent, so any order can go to any lane at any time.
 - **A runner refills, up to three pallets per trip.** The fifth robot pulls a nearly empty pallet down out of its row (lanes are two cells wide so that it can), re-grips it onto its west or east side, collects up to two more from the same row, and takes them all to the bottom row. The most urgent pallet is collected last and put back first, so it is away the shortest.
@@ -25,7 +26,10 @@ The layout is drawn at the top of `lanes.py`.
 |---|---|---|
 | Four lanes, runner carries one pallet | 52,986 | 253 refills in 253 trips; the runner was busy the whole run and pickers waited on it |
 | Runner carries up to three | 47,765 | 269 refills in 121 trips |
-| Orders bid for free pickers | **45,691** | Idle time per order 14.1 -> 9.5, backtracking 10.4 -> 7.4; 258 refills in 114 trips |
+| Orders bid for free pickers | 45,691 | Idle time per order 14.1 -> 9.5, backtracking 10.4 -> 7.4; 258 refills in 114 trips |
+| Rows lean opposite ways (from sinback/atoms-not-electrons#28, built on the one-pallet runner, where it scored 45,210) | **42,138** | Row switches per order 23.3 -> 13.9, idle 9.5 -> 3.8 |
+
+Per order, the pickers now spend 64.5 timesteps picking, 59.0 moving along the lane (6.9 of it backtracking), 13.9 switching rows, 14.7 in the corridors and 3.8 idle: 156.9 in all.
 
 ## Measuring a solution
 
@@ -37,7 +41,8 @@ prints, per order and per lane, how many timesteps the pickers spend picking, cr
 
 ## Known weaknesses (the next rungs)
 
-- **Pickers walk about 97 moves per order,** against 65 picks (measured with `fleet.measure`): 52 crossing the lane, 23 switching between its two rows, 14 in the corridors and 7 backtracking. They stand idle for another 9.5. Walking is now the largest cost.
+- **Pickers walk about 88 moves per order,** against 65 picks (measured with `fleet.measure`): 52 crossing the lane, 14 switching between its two rows, 15 in the corridors and 7 backtracking. Walking is the largest cost.
+- **The runner never picks,** and it is idle for a large part of the run.
 - **Rows 0 and the wall pallets still travel one per trip:** the corridors beside lane 1 are too narrow for a robot with a pallet on each side.
 - **The solver is specific to the Big Order's pallet counts** (45 / 50 / 5). It asserts if a row can't hold its SKUs.
 
@@ -47,6 +52,28 @@ Robots only ever wait for each other in two ways, and both were found by the run
 
 - A picker waiting for a pallet stood where the runner needed to stand to put that pallet back. Now a picker with nothing it can pick moves to the far end of its lane whenever the runner has work in that lane.
 - The runner, unable to put a pallet back, rested on the cell a picker needed. Now the runner backs off to the open floor after a few failed tries.
+
+## The row lean, and a deadlock it can trigger
+
+Every row used to put its busiest SKUs in the middle, so mid-lane both rows held SKUs most orders need and pickers zigzagged between them: 23.3 row switches per order, score 52,986. `column_order` in `lanes.py` now centres the three-pallet rows' busiest SKUs 1.5 columns from the left end and the two-pallet rows' 1.5 from the right. Measured with `fleet.measure`, all scores confirmed by the referee:
+
+| Busiest SKUs centred at (three-pallet rows / two-pallet rows) | Score | Row switches per order | Backtracking | Idle |
+|---|---|---|---|---|
+| x = 29.5 / 29.5 (the old centre-out layout) | 52,986 | 23.3 | 10.6 | 35.4 |
+| 22.5 / 36.5 | 50,677 | 17.3 | 11.5 | 30.4 |
+| 19.5 / 39.5 | 49,857 | 16.0 | 11.7 | 28.2 |
+| 16.5 / 42.5 | 48,444 | 15.3 | 10.7 | 23.7 |
+| 13.5 / 45.5 | 48,079 | 14.7 | 11.0 | 23.3 |
+| 10.5 / 48.5 | 47,205 | 14.3 | 10.6 | 20.2 |
+| 7.5 / 51.5 | 46,484 | 14.1 | 10.5 | 17.8 |
+| 5.5 / 53.5 | 46,034 | 14.0 | 10.8 | 16.2 |
+| **4.5 / 54.5 (now)** | **45,210** | **14.0** | **9.3** | **14.4** |
+| 3.5 / 55.5, and fully to the ends | deadlock at timestep ~9,800 | | | |
+| fully to the ends, but the 4 busiest kept central | 49,314 | 17.2 | 12.0 | 24.7 |
+
+Row switches stop falling at about 14; the rest of the gain is less waiting, which `fleet.measure` counts as idle but can't explain by itself.
+
+**The deadlock is in the planning, not the layout.** With the busiest SKUs in the very end columns, the runner came to refill a starved pallet at (4, 6) and stood at (3, 7), while lane 3's picker stood at (4, 7) wanting (3, 7) for the pallet at (3, 6). Each was parked on the cell the other needed, and the other three pickers were waiting on starved pallets the runner never reached. The current layout stays 1.5 columns in and completes, but it is one column from that cliff: a change to the runner or to how orders are handed out could tip it over, and `FLEET_FULL=1 python3 -m pytest tests/test_fleet.py` is the check.
 
 ## Code quality: deliberately lighter here
 
