@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import random
+import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, replace
@@ -83,6 +84,9 @@ def score(trial: tuple[Tuning, int]) -> int | None:
     try:
         solver.solve(give_up_at=to_beat)
     except RuntimeError:
+        return None
+    except Exception as crash:  # a bug in the solver: report it, but don't lose the whole search
+        print(f"CRASH {type(crash).__name__}: {crash} with {asdict(tuning)}", file=sys.stderr, flush=True)
         return None
     return solver.done_at
 
