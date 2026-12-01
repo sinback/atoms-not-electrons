@@ -236,7 +236,9 @@ A run took 70 seconds, too slow to experiment with. Profiling showed one functio
 
 ### Searching the numbers
 
-Thirteen numbers in the solver were chosen by hand: the auction's weights, when the runner considers a pallet urgent, how far the rows lean, retry counts, which end each picker starts from. They now live in one object, `lanes.Tuning`, and `fleet.search` hill-climbs over them, four runs at a time, with the solver's score as the objective. There is only one worklist, so fitting it as tightly as possible is the goal, not a hazard. Winners are confirmed by the referee before anyone believes them. The first search is running as this is written.
+Thirteen numbers in the solver were chosen by hand: the auction's weights, when the runner considers a pallet urgent, how far the rows lean, retry counts, which end each picker starts from. They now live in one object, `lanes.Tuning`, and `fleet.search` hill-climbs over them, four runs at a time, with the solver's score as the objective. There is only one worklist, so fitting it as tightly as possible is the goal, not a hazard. Winners are confirmed by the referee before anyone believes them.
+
+**The first search: 42,001 to 40,797.** Forty minutes on four cores ran 393 trials. 362 of them beat the hand-picked values, which says less about the search than about how arbitrary those values were. The median trial scored 41,257 and the best 40,797, confirmed by the referee and the strict simulator. Most of the gain came in the first 150 trials; after that the climb flattened. The winner adds random noise to the auction's bids (so ties no longer go to file order), makes the runner go for a pallet three times earlier, takes fewer low pallets along on a trip, and starts one picker from the other end of its lane. No trial got stuck, but this search never moved the rows' lean past the setting the layout work had found safe. The winning values are now the defaults.
 
 ### Ideas we set aside, and why
 

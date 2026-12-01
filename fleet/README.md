@@ -1,6 +1,6 @@
 # Fleet: four checkout lanes and a refill runner
 
-The first solution that uses all five robots. **Score: 42,001 timesteps**, accepted by the vendored referee and by the strict simulator (the single-robot supermarket in `naive/` scores 172,541).
+The first solution that uses all five robots. **Score: 40,797 timesteps**, accepted by the vendored referee and by the strict simulator (the single-robot supermarket in `naive/` scores 172,541).
 
 ```bash
 PYTHONPATH=src python3 -m fleet                         # about 20 seconds; writes solutions/fleet_lanes.txt
@@ -28,7 +28,8 @@ The layout is drawn at the top of `lanes.py`.
 | Runner carries up to three | 47,765 | 269 refills in 121 trips |
 | Orders bid for free pickers | 45,691 | Idle time per order 14.1 -> 9.5, backtracking 10.4 -> 7.4; 258 refills in 114 trips |
 | Rows lean opposite ways (from sinback/atoms-not-electrons#28, built on the one-pallet runner, where it scored 45,210) | 42,138 | Row switches per order 23.3 -> 13.9, idle 9.5 -> 3.8 |
-| BFS fields cached per goal (a speed-up: the run takes 19 s, was 70 s) | **42,001** | Routes differ slightly, so the score moved by 137 |
+| BFS fields cached per goal (a speed-up: the run takes 19 s, was 70 s) | 42,001 | Routes differ slightly, so the score moved by 137 |
+| Tuning found by `fleet.search` (393 trials, 40 minutes on 4 cores) | **40,797** | 362 of the trials beat the hand-picked values; the median trial scored 41,257 |
 
 Per order, the pickers now spend 64.5 timesteps picking, 59.0 moving along the lane (6.9 of it backtracking), 13.9 switching rows, 14.7 in the corridors and 3.8 idle: 156.9 in all.
 
