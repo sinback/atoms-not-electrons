@@ -142,9 +142,9 @@ Branch coverage went from 89% to 100%. We set the threshold at 95%, not 100%. It
 
 ---
 
-## Milestone 6: five robots, four lanes, and a climb from 52,986 to 42,001
+## Milestone 6: five robots, four lanes, and a climb from 52,986 to 38,268
 
-This entry covers a day and a half of work on the multi-robot solver in `fleet/`. It is long on purpose: the reasoning changed several times, and the numbers are what changed it.
+This entry covers two days of work on the multi-robot solver in `fleet/`. It is long on purpose: the reasoning changed several times, and the numbers are what changed it.
 
 ### Where we started
 
@@ -240,18 +240,79 @@ Thirteen numbers in the solver were chosen by hand: the auction's weights, when 
 
 **The first search: 42,001 to 40,797.** Forty minutes on four cores ran 393 trials. 362 of them beat the hand-picked values, which says less about the search than about how arbitrary those values were. The median trial scored 41,257 and the best 40,797, confirmed by the referee and the strict simulator. Most of the gain came in the first 150 trials; after that the climb flattened. The winner adds random noise to the auction's bids (so ties no longer go to file order), makes the runner go for a pallet three times earlier, takes fewer low pallets along on a trip, and starts one picker from the other end of its lane. No trial got stuck, but this search never moved the rows' lean past the setting the layout work had found safe. The winning values are now the defaults.
 
+### Reading the instructions again for clues
+
+With the score at 40,797 (#28; the best score visible to us was 39,964), sinback asked whether `PROJECT_INSTRUCTIONS.md` held clues we had missed, and in particular what its mention of a Zipf-like distribution was for. Re-reading it line by line against the data gave a clear picture:
+
+| | The top 10 SKUs | The other 90 |
+|---|---|---|
+| Share of all items | 44% | 56% |
+| Share of the refill work | 73% | 27% |
+| Stops per order, of 36.7 | 8.5 | 28.2 |
+
+Refilling is a problem of the few busiest SKUs, and walking is a problem of the long tail. SKU 0 alone is in 995 of the 1,000 orders and needs 37 pallet-loads from three pallets. Our solver treated it like any other SKU.
+
+Five lines of the instructions, read together, describe one device. "Carry a frequently-needed pallet with you." "You can still pick from docked pallets (yours or others')." A docked pallet picked from on row 39 "is refilled afterwards in the same timestep", and the robot "can take any other action during a refill timestep". Several robots may pick from one pallet at once. And "high-runner SKUs benefit from being parked near the fulfillment row; replenishment trips amortize across many orders". That is a **tanker**: a robot that keeps the busiest pallets docked to it, parks where every picker passes, and when it runs low simply drives to the bottom row and back, refilling all of them at once with no undocking, no re-gripping and no trip into a lane. sinback had pictured the same thing on first reading the instructions.
+
+The conversation sharpened it. sinback pointed out that a robot can dock four pallets, not three; the limit of three applies only at the moment of refill, because a robot on the bottom row has no cell to its south, and a fourth could be swapped in with some maneuvering there. sinback also asked whether the tanker should prefer high-capacity pallets. All pallets of one SKU share a capacity, so there is no bigger pallet to choose, but the question changed which SKUs deserved a seat: ranked by refill work rather than popularity, SKU 4 (fifth most popular, but only 118 to a pallet, so 18 pallet-loads) beats SKUs 2 and 3. And sinback suggested the tanker and the refill runner be one robot that sets its load down as a stationary shelf when it has other refills to do.
+
+We also noted two lines that are not clues. The instructions suggest starting with a "no-docking" solution, which is impossible on this data, and say every SKU's demand exceeds one pallet, which is false for 13 SKUs. The document was written by people iterating, not built as a puzzle box.
+
+### The tanker we didn't build
+
+The tanker was the agreed next step, and it would have been a week of the three-pallet runner's kind of trouble: new corridor geometry, a three-cell-wide robot beside the fulfillment cells, and a fresh set of deadlocks. Before starting, we asked what it could possibly be worth. That took two minutes: run the existing solver on a doctored worklist in which chosen SKUs have a capacity of 100,000 and so never run out. The result isn't a valid solution, but it is an upper bound on what any improvement to refilling could gain for those SKUs.
+
+| Doctored worklist | Score | Refills |
+|---|---|---|
+| As is | 40,797 | 269 |
+| SKU 0 never runs out | 40,751 | 226 |
+| SKUs 0, 1 and 4 never run out | 40,504 | 180 |
+| The top 10 never run out | 40,262 | 123 |
+| Nothing ever runs out | 39,563 | 0 |
+
+**With refilling abolished entirely, the score improves by 3%.** A perfect tanker for SKUs 0, 1 and 4 would gain under 1%, which is within the noise from one run to the next. The three-pallet runner, the auction and the row lean had already made refilling nearly free: pickers were idle 3.8 timesteps per order.
+
+So the tanker was dropped, along with the fourth pallet and a plan to schedule refills with foresight around a fixed sequence of orders. All three polish a cost that is almost gone. We think the reading of the instructions is right, and that a tanker is probably the designers' intended trick. It is simply the answer to a problem this design no longer has. In a design where robots carry their shelves with them it might be the centre of everything.
+
+The lesson is the one this milestone keeps teaching, in its cheapest form yet. An upper bound that costs two minutes should come before a build that costs days. The estimate we would have made from reasoning alone ("44% of the refill work!") pointed the wrong way.
+
+### What the same experiment said to do instead (38,268)
+
+If refilling is worth 3%, then a robot that does nothing but refill is nearly wasted, and it was a fifth of the fleet. sinback had said more than once that a dedicated refiller felt wrong. The table above is the evidence for that instinct.
+
+The pallet counts still give only four lanes full coverage, so there is no fifth lane. But lanes are two cells wide, to let the runner pull pallets out, and that is room for two robots. So the fifth robot now **floats**. When no pallet is close to running dry, it takes an order from the same auction as everyone else and works it in whichever lane's own picker has the most left to do. If a picker ends up waiting on an empty pallet, it breaks off mid-order to refill (holding items doesn't stop a robot hauling pallets) and then resumes.
+
+The first run looked like a failure: the runner picked 10 orders and the score didn't move. Its test for "is a refill due soon" looked three times further ahead than the runner's own trigger for refilling, so something was always due. With the two set equal it picked **105 of the 1,000 orders** and the score fell from 40,797 to **38,268**, confirmed by the referee and the strict simulator. Every robot is now busy for about 97% of the run; before, the runner was idle for roughly 40% of it.
+
+Two robots sharing a lane can each rest on the cell the other wants, and the planner never swaps two robots. A robot that fails to plan eight times in a row now steps a few cells aside. None of the nine runs we tried got stuck. That was a surprise after the three-pallet runner, and we credit the earlier work: the runner already entered lanes as a three-cell-wide object, so a single robot sharing one was the easier case.
+
+### Making the solver faster, part two
+
+With a search that wants hundreds of runs, speed mattered again.
+
+- **PyPy** runs the solver unchanged (it uses only the standard library) and gives byte-identical output, but took a 19-second run only to about 12. The run is too short for its compiler to pay off. Free-threaded Python wouldn't help at all: each run is one thread, and the search already uses every core with separate processes.
+- **A fast path did as much.** 98% of walks are unobstructed, so `Chain.walk` first tries to follow the distance field straight to the goal and only falls back to the timed search when something is in the way.
+- **A profile then showed where the rest went:** about 450 walks, 1% of the total, that searched to their node limit and failed. Most were doomed from the start, because the goal cell was booked by another robot far into the future. They now fail at once.
+- **The search stops a trial as soon as it has lost.**
+
+A run takes about 14.5 seconds. We talked about rewriting the solver in Rust, which would be far faster, and decided against it for now: the design is still changing, and this code's hard part is its deadlock behaviour, which is easy to break in a port.
+
 ### Ideas we set aside, and why
 
 - **Deep learning.** The problem is small, fully known and deterministic, with an exact simulator. A learned policy would spend enormous compute rediscovering what the layout encodes, and couldn't be checked by reading it. Search over a handful of numbers is the sane version.
 - **Brute-force submissions to the leaderboard.** We have the referee's own code locally. Trying things there is free and isn't spam.
 - **Using the referee's swap gap.** It lets two robots trade cells. It wouldn't help a robot that is too wide for a corridor, and it's the one thing the written rules forbid.
 - **Widening the top corridors** so top-row pallets could travel three at a time. The top row serves one lane and needs the fewest refills (about 28 of 269), and the runner was no longer the bottleneck.
+- **A tanker for the busiest SKUs, a fourth pallet per refill trip, and refills planned around a fixed order sequence.** See "The tanker we didn't build": refilling is now worth 3% in total.
 - **Pickers carrying the busiest pallets with them.** It would need four copies of each such SKU, and the busiest have three.
+- **Rewriting the solver in Rust.** Not yet; see above.
 - **An ASCII visualizer.** Dropped earlier; this milestone was debugged with state dumps, action counts and the referee.
 
 ### Where this leaves us
 
-At 42,001, five robots spend 210,005 robot-timesteps to do 65,506 picks and fulfills: 31% of the fleet's time is useful work. The rest is pickers walking (about 88 moves per order), a runner that never picks, and setup. We estimate fixed shelves bottom out near 25,000 even with five perfect pickers. If the top of the leaderboard is below that, the leaders are moving pallets to robots during the run, which is the mobile-shelf idea from the first design note, and a redesign.
+At 38,268, five robots spend 191,340 robot-timesteps to do 65,506 picks and fulfills: 34% of the fleet's time is useful work, up from 25% at 52,986. All five robots are busy nearly all the time, so there is no idle capacity left to claim. What remains is walking: per order, about 52 moves crossing the lane, 14 switching between its two rows, 15 in the corridors and 7 backtracking, against 65 picks.
+
+We estimate fixed shelves bottom out near 25,000. sinback's bar for the next upload is about 35,000. If the top of the leaderboard is far below that, the leaders are moving pallets to robots during the run, which is the mobile-shelf idea from the first design note and the place where a tanker would matter.
 
 ### What we'd tell ourselves at the start
 
@@ -259,3 +320,5 @@ At 42,001, five robots spend 210,005 robot-timesteps to do 65,506 picks and fulf
 - **The referee finds what review doesn't.** Every real bug was caught by a rejected timestep with a robot, a cell and a rule in the message.
 - **Deadlocks are the cost of every coordination change.** They don't show up in tests of the parts, only in the full run. Make the full run fast and keep it in the test suite.
 - **Speed is a feature of the solver.** At 70 seconds a run we tried things one at a time. At 19 we can search.
+- **Bound it before you build it.** Two minutes on a doctored worklist cancelled the tanker and pointed at the floater, which was worth twice what a perfect tanker could have been.
+- **A persistent feeling is data.** sinback kept saying a dedicated refiller felt wrong. It took an experiment to show why, but the feeling was pointing at the largest waste left in the design.
