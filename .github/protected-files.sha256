@@ -4,3 +4,4 @@
 # Format: sha256sum(1) output, so 'sha256sum -c .github/protected-files.sha256' works from the repo root.
 e16fa47c24a947e7e7590b9ca239bee49c85c2caf77361aceb4aba275342ab0f  PROJECT_INSTRUCTIONS.md
 140c777f4e7be6a92e7024cc7d470e77a96d66f951d0c9fe3d3aca2cb2889b8e  worklists/BIG_ORDER.txt
+eb8e5ad1d568913275b84b48b8982c4f382bbad5930bc2f33a99b2955f830c26  vendor/ti-testbench/original.mjs

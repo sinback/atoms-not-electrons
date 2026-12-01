@@ -8,7 +8,7 @@ The testbench at <https://www.atomsnotelectrons.com/submit> scores solutions **e
 
 | File | What it is |
 |---|---|
-| `original.mjs` | The verbatim minified slices (simulation + worklist parser), byte for byte, plus the four grid constants they import and an export line. **Never edit it**; a test re-hashes the slices against the header. |
+| `original.mjs` | The verbatim minified slices (simulation + worklist parser), byte for byte, plus the four grid constants they import and an export line. **Protected** like the problem statement: it's pinned in `.github/protected-files.sha256`, so every guardrail layer applies (see the main README, "Guardrails"). A test also re-hashes its slices against the header. |
 | `testbench.mjs` | Our hand-written readable port: the same logic with real names and comments. Read this one. |
 | `testbench.test.mjs` | Proves the port is equivalent to the original, and pins the behaviors below. |
 | `cli.mjs` | Scores a solution file locally. |
