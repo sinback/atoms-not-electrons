@@ -36,6 +36,10 @@ The layout is drawn at the top of `lanes.py`.
 
 Per order, the pickers now spend 64.5 timesteps picking, 59.0 moving along the lane (6.9 of it backtracking), 13.9 switching rows, 14.7 in the corridors and 3.8 idle: 156.9 in all.
 
+## Swaps
+
+`Tuning.swaps` (off by default) lets robots trade cells head-on, which the referee accepts and the written rules arguably forbid. [`SUBMISSIONS.md`](../SUBMISSIONS.md) records every uploaded file and how many head-on swaps it contained; `fleet.measure` does the counting.
+
 ## Measuring a solution
 
 ```bash

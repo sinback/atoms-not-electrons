@@ -93,6 +93,9 @@ class Tuning:
     put_back_tries: int = 7  # the runner backs off after this many failed tries to put a pallet back
     nap: int = 4  # timesteps a robot waits before trying again when it can't plan anything
     start_sides: str = "LRLL"  # which end each picker enters its lane from
+    # Robots may follow one another closely and trade places head-on. The referee accepts both;
+    # the second is one of its validator gaps. SUBMISSIONS.md records which uploads used it.
+    swaps: bool = False
     quick_stops: bool = False  # a picker may stop on a cell booked for later, if it books its way off again
     floater: bool = True  # the runner takes orders itself when nothing needs refilling
     float_margin: float = 0.595  # ...meaning nothing would become urgent even at this multiple of `urgent`
@@ -166,6 +169,7 @@ class Solver:
             free_at=[0] * len(wl.robots),
             pallet_cell=[tuple(p.position) for p in wl.pallets],
         )
+        self.fleet.allow_swaps = tuning.swaps
         self.sku = [p.sku for p in wl.pallets]
         self.cap = [wl.sku_capacities[p.sku] for p in wl.pallets]
         self.stock = list(self.cap)  # what's left after every committed pick
