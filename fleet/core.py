@@ -1,0 +1,317 @@
+"""Bookings: how several robots plan without colliding.
+
+Every robot plans a *chain* (a run of consecutive timesteps: walk here, dock that, pick
+three) and commits it. Committing books every cell the robot, and any pallet it drags,
+will occupy at every timestep of the chain. Robots that plan later route around those
+bookings. Nothing is ever re-planned, so there's nothing to coordinate: first to book wins.
+
+Three kinds of occupancy block a cell:
+- a booking: a committed chain has someone there at that timestep;
+- a resting robot: after its last committed chain, a robot is assumed to stay put forever
+  (until it commits its next chain);
+- a resting pallet: from when it's set down until some chain docks and moves it.
+
+Timing: "state t" is where everything is before the actions of timestep t. An action at
+timestep t leads to state t + 1.
+
+This is planning bookkeeping, not a validator: the referee decides whether the output is legal.
+"""
+
+from __future__ import annotations
+
+import heapq
+from collections import deque
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+
+Cell = tuple[int, int]
+INF = 10**9
+WIDTH, HEIGHT = 60, 40
+STEPS = ((1, 0), (-1, 0), (0, 1), (0, -1))
+
+
+@dataclass
+class PalletRest:
+    pallet: int
+    start: int  # first state it rests here
+    end: int = INF  # last state it rests here (the timestep it is docked to be moved)
+
+
+@dataclass
+class Fleet:
+    robot_cell: list[Cell]  # where each robot rests after its committed chains
+    free_at: list[int]  # the first timestep each robot has no committed action
+    pallet_cell: list[Cell]  # where each pallet rests after all committed chains
+    bookings: dict[tuple[int, int, int], int] = field(default_factory=dict)  # (x, y, state) -> robot
+    last_booking: dict[Cell, int] = field(default_factory=dict)  # cell -> latest booked state
+    rests: dict[Cell, list[PalletRest]] = field(default_factory=dict)
+    carrying: dict[int, tuple[int, Cell]] = field(default_factory=dict)  # robot -> (pallet, offset)
+    actions: list[tuple[int, int, str, int, int]] = field(default_factory=list)
+    searches: int = 0
+
+    def __post_init__(self) -> None:
+        self.robot_rest: dict[Cell, tuple[int, int]] = {c: (r, 0) for r, c in enumerate(self.robot_cell)}
+        for p, c in enumerate(self.pallet_cell):
+            self.rests[c] = [PalletRest(p, 0)]
+
+    def solution_text(self) -> str:
+        return "".join(f"{t} {r} {kind} {x} {y}\n" for t, r, kind, x, y in sorted(self.actions))
+
+
+class NoPlan(Exception):
+    """This chain can't be planned right now. Try something else, or try again later."""
+
+
+class Chain:
+    """A run of consecutive timesteps for one robot, planned against the fleet's bookings."""
+
+    def __init__(self, fleet: Fleet, robot: int, start: int) -> None:
+        assert start >= fleet.free_at[robot]
+        self.fleet = fleet
+        self.robot = robot
+        self.start = start
+        self.t = start
+        self.pos = fleet.robot_cell[robot]
+        self.carry: tuple[int, Cell] | None = fleet.carrying.get(robot)
+        self.states: list[tuple[int, Cell, Cell | None]] = []  # (state, robot cell, dragged pallet cell)
+        self.acts: list[tuple[int, str, Cell]] = []
+        self.lifted: dict[int, int] = {}  # pallet -> the timestep it was docked
+        self.set_down: dict[int, tuple[Cell, int]] = {}  # pallet -> (cell, first state resting there)
+        self.paused: list[tuple[Cell, int, int]] = []  # a pallet set down and re-docked: (cell, from, to)
+        self.on_commit: list[Callable[[], None]] = []
+        if self.carry:
+            self.lifted[self.carry[0]] = start
+
+    # -- what blocks a cell --------------------------------------------------
+
+    def _blocked(self, cell: Cell, state: int) -> bool:
+        x, y = cell
+        if not (0 <= x < WIDTH and 0 <= y < HEIGHT):
+            return True
+        f = self.fleet
+        if f.bookings.get((x, y, state), self.robot) != self.robot:
+            return True
+        rest = f.robot_rest.get(cell)
+        if rest and rest[0] != self.robot and state >= rest[1]:
+            return True
+        for pr in f.rests.get(cell, ()):
+            if pr.start <= state <= pr.end and pr.pallet not in self.lifted:
+                return True
+        return any(c == cell and since <= state for c, since in self.set_down.values())
+
+    def _shape(self, pos: Cell) -> list[Cell]:
+        if self.carry is None:
+            return [pos]
+        dx, dy = self.carry[1]
+        return [pos, (pos[0] + dx, pos[1] + dy)]
+
+    def _can_be_at(self, pos: Cell, state: int, came_from: Cell) -> bool:
+        """The robot (and its pallet) may be at `pos` in `state`, having been at `came_from` before.
+
+        A cell entered this timestep must also have been empty in the previous state. That
+        rules out swapping places with, or tailgating, anything else that moves.
+        """
+        own = self._shape(came_from)
+        for cell in self._shape(pos):
+            if self._blocked(cell, state):
+                return False
+            if cell not in own and self._blocked(cell, state - 1):
+                return False
+        return True
+
+    def _safe_forever(self, pos: Cell, state: int) -> bool:
+        """Nothing committed will ever need these cells after `state`: a place to end a chain."""
+        f = self.fleet
+        for cell in self._shape(pos):
+            if f.last_booking.get(cell, -1) > state:
+                return False
+            rest = f.robot_rest.get(cell)
+            if rest and rest[0] != self.robot:
+                return False
+            if any(pr.end >= state and pr.pallet not in self.lifted for pr in f.rests.get(cell, ())):
+                return False
+        return True
+
+    def can_stay(self, ticks: int, forever: bool = False) -> bool:
+        for k in range(1, ticks + 1):
+            if not self._can_be_at(self.pos, self.t + k, self.pos):
+                return False
+        return not forever or self._safe_forever(self.pos, self.t + ticks)
+
+    # -- building the chain --------------------------------------------------
+
+    def _advance(self, pos: Cell) -> None:
+        self.t += 1
+        self.pos = pos
+        dragged = self._shape(pos)[1] if self.carry else None
+        self.states.append((self.t, pos, dragged))
+
+    def wait(self, ticks: int = 1) -> None:
+        for _ in range(ticks):
+            if not self._can_be_at(self.pos, self.t + 1, self.pos):
+                raise NoPlan("can't wait here")
+            self._advance(self.pos)
+
+    def wait_until(self, t: int) -> None:
+        self.wait(max(0, t - self.t))
+
+    def act(self, kind: str, target: Cell) -> None:
+        """A non-move action: the robot stays where it is for this timestep."""
+        if not self._can_be_at(self.pos, self.t + 1, self.pos):
+            raise NoPlan(f"can't stay to {kind}")
+        self.acts.append((self.t, kind, target))
+        self._advance(self.pos)
+
+    def dock(self, pallet: int) -> None:
+        cell = self.set_down[pallet][0] if pallet in self.set_down else self.fleet.pallet_cell[pallet]
+        assert self.carry is None and abs(cell[0] - self.pos[0]) + abs(cell[1] - self.pos[1]) == 1
+        self.act("dock", cell)
+        self.lifted.setdefault(pallet, self.t - 1)
+        if pallet in self.set_down:
+            since = self.set_down.pop(pallet)[1]
+            # While it stood there, nobody else's booked path may have crossed its cell.
+            if any(self._blocked(cell, state) for state in range(since, self.t + 1)):
+                raise NoPlan("the pallet was set down in someone's way")
+            self.paused.append((cell, since, self.t - 1))
+        self.carry = (pallet, (cell[0] - self.pos[0], cell[1] - self.pos[1]))
+        self.states[-1] = (self.t, self.pos, cell)
+
+    def undock(self) -> int:
+        assert self.carry is not None
+        pallet = self.carry[0]
+        cell = self._shape(self.pos)[1]
+        self.act("undock", cell)
+        self.carry = None
+        self.set_down[pallet] = (cell, self.t)
+        return pallet
+
+    def _distances(self, goals: Iterable[Cell]) -> dict[Cell, int]:
+        """Moves needed from each cell to the nearest goal, around everything parked for good.
+
+        Ignores bookings and anything that will move, so it never overestimates: it guides
+        the timed search in `walk`, and tells us at once when a goal can't be reached at all.
+        """
+        f = self.fleet
+        parked = {c for c, (r, _) in f.robot_rest.items() if r != self.robot}
+        parked |= {c for c, _ in self.set_down.values()}
+        for cell, rests in f.rests.items():
+            if any(pr.end == INF and pr.start <= self.t and pr.pallet not in self.lifted for pr in rests):
+                parked.add(cell)
+        offsets = [(0, 0)] if self.carry is None else [(0, 0), self.carry[1]]
+
+        def fits(pos: Cell) -> bool:
+            for dx, dy in offsets:
+                x, y = pos[0] + dx, pos[1] + dy
+                if not (0 <= x < WIDTH and 0 <= y < HEIGHT) or (x, y) in parked:
+                    return False
+            return True
+
+        dist = {g: 0 for g in goals if fits(g)}
+        queue = deque(dist)
+        while queue:
+            pos = queue.popleft()
+            for dx, dy in STEPS:
+                nxt = (pos[0] + dx, pos[1] + dy)
+                if nxt not in dist and fits(nxt):
+                    dist[nxt] = dist[pos] + 1
+                    queue.append(nxt)
+        return dist
+
+    def walk(self, goals: Iterable[Cell], stay: int = 0, forever: bool = False, limit: int = 6000) -> None:
+        """Move (waiting where needed) to a goal cell, arriving as early as possible.
+
+        `stay`: the robot must be able to remain at the goal for that many more timesteps.
+        `forever`: the goal must also be a safe place to end the chain.
+        """
+        self.fleet.searches += 1
+        goals = set(goals)
+        dist = self._distances(goals)
+        if self.pos not in dist:
+            raise NoPlan("no route")
+        start = (self.pos, self.t)
+        came: dict[tuple[Cell, int], tuple[Cell, int]] = {}
+        frontier = [(dist[self.pos], 0, self.pos, self.t)]
+        seen = {start}
+        tie = 0
+        horizon = self.t + dist[self.pos] + 150
+        while frontier and len(seen) < limit:
+            _, _, pos, t = heapq.heappop(frontier)
+            if pos in goals:
+                saved = (self.pos, self.t)
+                self.pos, self.t = pos, t
+                ok = self.can_stay(stay, forever) if (stay or forever) else True
+                self.pos, self.t = saved
+                if ok:
+                    path = []
+                    node = (pos, t)
+                    while node != start:
+                        path.append(node[0])
+                        node = came[node]
+                    for cell in reversed(path):
+                        if cell != self.pos:
+                            self.acts.append((self.t, "move", cell))
+                        self._advance(cell)
+                    return
+            if t >= horizon:
+                continue
+            for dx, dy in (*STEPS, (0, 0)):
+                nxt = (pos[0] + dx, pos[1] + dy)
+                node = (nxt, t + 1)
+                if node in seen or nxt not in dist or not self._can_be_at(nxt, t + 1, pos):
+                    continue
+                seen.add(node)
+                came[node] = (pos, t)
+                tie += 1
+                heapq.heappush(frontier, (t + 1 + dist[nxt], tie, nxt, t + 1))
+        raise NoPlan("no route in time")
+
+    def walk_to(self, goal: Cell, stay: int = 0, forever: bool = False, limit: int = 6000) -> None:
+        self.walk([goal], stay, forever, limit)
+
+    # -- committing ----------------------------------------------------------
+
+    def commit(self) -> None:
+        """Book everything. The chain must end somewhere safe to rest (callers ask `walk` for that)."""
+        f, r = self.fleet, self.robot
+        if not self._safe_forever(self.pos, self.t):
+            raise NoPlan("the chain ends where something else is booked later")
+        old = f.robot_cell[r]
+        del f.robot_rest[old]
+        self._book(old, self.start)
+        if r in f.carrying:  # the pallet was resting, docked, beside the robot
+            pallet, (dx, dy) = f.carrying[r]
+            self._book((old[0] + dx, old[1] + dy), self.start)
+        for state, pos, dragged in self.states:
+            self._book(pos, state)
+            if dragged:
+                self._book(dragged, state)
+        for cell, first, last in self.paused:
+            for state in range(first, last + 1):
+                self._book(cell, state)
+        for pallet, docked_at in self.lifted.items():
+            for pr in f.rests[f.pallet_cell[pallet]]:
+                if pr.pallet == pallet and pr.end == INF:
+                    pr.end = docked_at
+        for pallet, (cell, since) in self.set_down.items():
+            f.rests.setdefault(cell, []).append(PalletRest(pallet, since))
+            f.pallet_cell[pallet] = cell
+        if self.carry:  # ends still docked: the pallet rests beside the robot
+            pallet = self.carry[0]
+            cell = self._shape(self.pos)[1]
+            f.rests.setdefault(cell, []).append(PalletRest(pallet, self.t))
+            f.pallet_cell[pallet] = cell
+            f.carrying[r] = self.carry
+        else:
+            f.carrying.pop(r, None)
+        f.robot_cell[r] = self.pos
+        f.robot_rest[self.pos] = (r, self.t)
+        f.free_at[r] = self.t
+        f.actions.extend((t, r, kind, x, y) for t, kind, (x, y) in self.acts)
+        for effect in self.on_commit:
+            effect()
+
+    def _book(self, cell: Cell, state: int) -> None:
+        f = self.fleet
+        f.bookings[(cell[0], cell[1], state)] = self.robot
+        if f.last_booking.get(cell, -1) < state:
+            f.last_booking[cell] = state
