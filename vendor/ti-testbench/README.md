@@ -12,6 +12,7 @@ The testbench at <https://www.atomsnotelectrons.com/submit> scores solutions **e
 | `testbench.mjs` | Our hand-written readable port: the same logic with real names and comments. Read this one. |
 | `testbench.test.mjs` | Proves the port is equivalent to the original, and pins the behaviors below. |
 | `cli.mjs` | Scores a solution file locally. |
+| `verify_original.mjs` | Checks that the live testbench still serves the code we vendored (see "Upstream drift" below). |
 
 No npm dependencies: everything uses Node's standard library (Node 20+).
 
@@ -23,7 +24,7 @@ This directory mixes third-party material with our own work. The repository's [`
 |---|---|
 | `original.mjs` | **Third-party (section 1b).** Copied verbatim from code publicly served at atomsnotelectrons.com. All rights belong to Tutor Intelligence; no claim is made to it. |
 | `testbench.mjs` | **Derived from third-party code (section 1b).** A readable port of `original.mjs`, written in this repository. No claim is made to the logic it reproduces. |
-| `testbench.test.mjs`, `cli.mjs`, `README.md` | Our own work (the "Work" in `LICENSE`), covered by its terms. |
+| `testbench.test.mjs`, `cli.mjs`, `verify_original.mjs`, `verify_original.test.mjs`, `README.md` | Our own work (the "Work" in `LICENSE`), covered by its terms. |
 
 ```bash
 node vendor/ti-testbench/cli.mjs solution.txt                     # against worklists/BIG_ORDER.txt
@@ -32,6 +33,19 @@ node --test vendor/ti-testbench/*.test.mjs                        # ~30 s
 ```
 
 The CLI prints `{completed, score, error, fulfilledOrders, totalOrders, actions}` and exits 0 only if every order is fulfilled.
+
+## Upstream drift
+
+Tutor Intelligence can update the testbench whenever they like, so we check daily that it still serves the code we vendored. `verify_original.mjs` compares the live page and bundle with everything `original.mjs`'s header records: deployment ID, bundle path, bundle SHA-256, and each slice's offsets and SHA-256.
+
+```bash
+node vendor/ti-testbench/verify_original.mjs                    # live: two GETs (the page and one script)
+node vendor/ti-testbench/verify_original.mjs --bundle FILE      # check a bundle you downloaded yourself
+```
+
+It exits 0 if nothing changed, 1 if something did, and 2 if it couldn't check. The `upstream-drift` workflow runs it once a day (and on demand from the Actions tab). It **never runs on pull requests and isn't a required check**, so an upstream change can't block a merge. On drift, the run fails (so GitHub notifies us) and it opens an issue titled "Upstream testbench changed: re-check vendor/ti-testbench", or quietly updates the one already open, with the report.
+
+To verify by hand without the script: download `https://www.atomsnotelectrons.com/_next/static/chunks/59c0c5a573f2ee65.js`, compare its `sha256sum` with the header, and check that the text at each recorded slice offset appears verbatim in `original.mjs`. (The HTML page itself only *references* this script; the rules live in the script.)
 
 ## How we know the readable port is right
 

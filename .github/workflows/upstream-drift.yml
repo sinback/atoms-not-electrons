@@ -1,0 +1,50 @@
+name: upstream-drift
+
+# Daily check that the official testbench still serves the code vendored in
+# vendor/ti-testbench/ (see verify_original.mjs). Informational only: it never runs on
+# pull requests and is not a required check, so a change on Tutor Intelligence's side
+# can't block a merge. When something changed, it opens an issue (or updates the open
+# one) and fails the run, so GitHub notifies us.
+#
+# Each run makes two GET requests to atomsnotelectrons.com: the page and one script file.
+on:
+  schedule:
+    - cron: "17 14 * * *" # once a day, 14:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Compare the live testbench with our vendored copy
+        id: verify
+        run: |
+          set +e
+          node vendor/ti-testbench/verify_original.mjs > report.md
+          echo "status=$?" >> "$GITHUB_OUTPUT"
+          cat report.md
+      - name: Open or update the drift issue
+        if: steps.verify.outputs.status == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Upstream testbench changed: re-check vendor/ti-testbench"
+          number=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
+            --jq ".[] | select(.title == \"$title\") | .number" | head -n 1)
+          if [ -n "$number" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$number" -F body=@report.md > /dev/null
+            echo "Updated the open drift issue #$number."
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$title" -F body=@report.md --jq .html_url
+          fi
+      # Exit 1 (drift) and 2 (couldn't reach the site) both mark the run red; only drift files an issue.
+      - name: Fail the run unless the check passed
+        if: steps.verify.outputs.status != '0'
+        run: exit 1
