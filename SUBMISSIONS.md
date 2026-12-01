@@ -29,6 +29,13 @@ reads the solution file alone and prints two numbers:
 | 2 | 52,986 | 41 | Five robots, four lanes, one-pallet refill runner | commit `760c728` | 0 (the planner couldn't produce them) |
 | 3 | 45,691 | 32 | Plus the three-pallet runner and the order auction | commit `91f04bf` | 0 (same) |
 | 4 | 40,797 | 28 | Plus the row lean, cached fields and the first tuning search | commit `097ce9b` | 0 (same) |
+| 5 | 38,545 | 24 | A different layout: every lane one cell wide, four chimneys, all five robots picking and fetching their own refills | commit `e47f05f`, `FLEET_NARROW=1 python3 -m fleet --tuning '{"swaps": true, "seed": 3}'` | **165** (and 422 follows) |
+
+### Notes on submission 5
+
+- **It is the first submission that uses head-on swaps.** In a lane one cell wide, two robots can only get past each other by trading places. `fleet.measure` counts 165 of them in the file; the referee accepted it at 38,545, and our own simulator accepts it only in its `--allow-swaps` mode.
+- **It was not our best score at the time.** We held a 37,106 solution with wide lanes and no swaps (see below). sinback chose to upload this one because it is a genuinely different strategy, it improved on the leaderboard entry, and anyone replaying the submissions can see the change of approach. Uploaded 2026-12-01.
+- After it, the best score visible to us on the board was 37,175, at #22.
 
 "The planner couldn't produce them": until the `swaps` switch was added, a robot could only enter a cell that was empty both before and after its move, which rules out trading places. For the 37,106 solution, the newest built that way, the counter confirms it: 145 follows, 0 head-on swaps.
 
@@ -36,10 +43,19 @@ reads the solution file alone and prints two numbers:
 
 | Score | What it was | Head-on swaps |
 |---|---|---|
-| 37,106 | Current default (`Tuning.swaps` off) | 0 |
+| 37,106 | Our best: wide lanes, the fifth robot picks when nothing needs refilling, tuned by search (`python3 -m fleet`, default settings) | 0 |
 | 37,823 | The same with `Tuning.swaps` on, untuned | 113 |
 
 Turning swaps on doesn't help the current design (over four seeds, 37,784 with and 37,755 without): no two robots need to pass in a one-cell space. It is there for layouts with one-cell-wide lanes.
+
+## What merits an upload
+
+The instructions say "Don't spam", so uploads are deliberate. sinback's rule, as of submission 5:
+
+- **A new strategy** is worth uploading if it improves on our leaderboard entry at all, because the replay shows a real change of approach.
+- **The same strategy, tuned further,** needs a large improvement to be worth another upload.
+
+Before that rule, the bar was simply a better score (submissions 1 to 4), and for a while "about 35,000 or better".
 
 ## Rules for keeping this file
 
