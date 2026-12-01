@@ -43,7 +43,8 @@ reads the solution file alone and prints two numbers:
 
 | Score | What it was | Head-on swaps |
 |---|---|---|
-| 37,106 | Our best: wide lanes, the fifth robot picks when nothing needs refilling, tuned by search (`python3 -m fleet`, default settings) | 0 |
+| 36,533 | Our best: wide lanes, the fifth robot picks when nothing needs refilling, setup hauls of up to three pallets, tuned by search (`python3 -m fleet`, default settings, branch `feat/tuned-36533`) | 0 (179 follows) |
+| 37,106 | The same before multi-pallet setup hauls | 0 |
 | 37,823 | The same with `Tuning.swaps` on, untuned | 113 |
 
 Turning swaps on doesn't help the current design (over four seeds, 37,784 with and 37,755 without): no two robots need to pass in a one-cell space. It is there for layouts with one-cell-wide lanes.

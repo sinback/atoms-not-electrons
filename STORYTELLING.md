@@ -142,7 +142,7 @@ Branch coverage went from 89% to 100%. We set the threshold at 95%, not 100%. It
 
 ---
 
-## Milestone 6: five robots, four lanes, and a climb from 52,986 to 37,106
+## Milestone 6: five robots, four lanes, and a climb from 52,986 to 36,533
 
 This entry covers two days of work on the multi-robot solver in `fleet/`. It is long on purpose: the reasoning changed several times, and the numbers are what changed it.
 
@@ -363,6 +363,29 @@ No mixed layout beats either pure one. The sign of the arithmetic was right and 
 Fulfilling orders during setup came up, and with it a sharper idea from sinback: a SKU needed by only a handful of orders could be left in the racks and never docked at all, which would also free the layout for the SKUs that matter. The order list rules out the extreme case. No SKU is rare: the least-ordered one (SKU 93) is in 167 of the 1,000 orders, and 13 SKUs are in fewer than 200. Leaving SKU 93 in the racks would mean 167 walks out to them, where moving its two pallets once costs about 110 robot-timesteps.
 
 What remains of the idea is still open: all five robots haul during setup, so reordering that work saves nothing by itself, but a robot walking back empty-handed for its next pallet could be picking for an order as it goes.
+
+### Setup, measured and shortened (36,533)
+
+sinback proposed fulfilling orders during setup. Before building anything we measured what setup is made of, from the 37,106 solution file:
+
+| Setup phase | Robot-timesteps |
+|---|---|
+| Hauling a pallet | 7,560 (56%) |
+| Walking empty | 4,788 (36%) |
+| Docking and undocking | 980 (7%) |
+| Idle | 122 (1%) |
+
+That answered the question in an unexpected direction. Picking during setup has almost no ceiling: a pick costs a timestep whenever it happens, a picker crosses its whole lane on every order anyway, and robots are idle for only 1% of setup. But over a third of setup was robots walking back empty-handed for the next pallet.
+
+So a haul now carries up to three pallets. A rack aisle has racks on both sides: after taking one pallet on its north side, a robot docks one from each side as it stands, with no re-gripping, and carries them all up. The first goes straight into its slot, and each side pallet is set down below its slot, taken from the south and pushed in, the way the refill runner already does it. Setup alone, checked by the referee, finishes at timestep 2,266 with two pallets per haul and 2,218 with three, against 2,686.
+
+The referee caught one bug: a pallet dropped into its slot in the middle of a chain was not checked against paths other robots had already booked through that cell.
+
+For a while the numbers didn't add up. Setup was 440 timesteps shorter, but full runs over four seeds were only about 200 better, and the tuned default got slightly worse. The reason is the one this milestone keeps meeting: the tuning, including its random seed, had been fitted to the old setup, and any change to the early moves reshuffles the luck. A third search, with the haul size among its numbers, found **36,533**: 573 better than 37,106, more than the whole setup saving. All 20 of its best trials used three-pallet hauls, and none used swaps. The referee and the strict simulator confirm it.
+
+A gain from a design change and a gain from a lucky seed don't add by themselves. They add once the search is rerun on the changed design.
+
+We also checked two related ideas with numbers and set them aside. The refill runner can't do setup work on its way back up, because every one of the 240 pallets is needed from the first order. And clearing away the pallets of SKUs that are finished doesn't help: even with orders sequenced purely to finish SKUs early, only three SKUs can be done by the halfway point, and a picker walks past an empty slot just as it walks past a full one.
 
 ### Checked against numbers we already had: placing SKUs that go together
 
