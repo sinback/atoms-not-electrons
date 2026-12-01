@@ -216,6 +216,8 @@ class Solver:
         self.pickers[RUNNER] = Picker(lane=0)  # the runner picks too, in whichever lane suits (see _float)
         self.fails = [0] * len(wl.robots)  # consecutive timesteps a robot couldn't plan anything
         self.floated = 0  # orders the runner fulfilled
+        # (robot, lane, order, timestep of its fulfill): a record for fleet.analysis, never read here
+        self.fulfil_log: list[tuple[int, int, int, int]] = []
         self.hauled_together = 0  # pallets that rode along on another pallet's setup haul
         self.passes = 0  # times two robots traded places to get past each other in a lane
         self.trips: dict[int, Trip | None] = {r.id: None for r in wl.robots}  # each robot's refill trip
@@ -594,6 +596,7 @@ class Solver:
         if finished is not None:
             self.fulfilled += 1
             self.floated += robot == RUNNER
+            self.fulfil_log.append((robot, was_in, finished, done_at - 1))
             self.done_at = max(self.done_at, done_at)
         me.order = following
         me.stops = []
