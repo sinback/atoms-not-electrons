@@ -6,6 +6,8 @@ For robots 0-3 (the pickers), from each one's first pick onwards, every timestep
 pick, fulfill, a move along the lane, a move between the lane's two rows, a move anywhere
 else (the corridors), or idle. "Backtracking" is how much farther a picker travelled along
 its lane during an order than the distance between the farthest cells it reached.
+(Until 2026-12-01 this left out the cell the order's first move started from, which
+overstated backtracking by exactly one move per order; docs/analysis/02 found it.)
 
 This reads only the solution file, so it measures what the referee would replay, not what
 the solver believes it did.
@@ -52,6 +54,8 @@ def measure(
                     in_lane = all(c[0] in SHELF_X and c[1] in lane_rows for c in (pos, new))
                     if in_lane and new[1] == pos[1]:
                         order["lane, along"] += 1
+                        if not reached:
+                            reached.append(pos[0])  # where the order's first move along the lane started
                         reached.append(new[0])
                     else:
                         order["lane, row switch" if in_lane else "corridor"] += 1
