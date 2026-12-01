@@ -67,25 +67,28 @@ MAX_TIMESTEPS = 70_000  # a run that gets this far is going nowhere
 class Tuning:
     """Every number in the solver that was chosen rather than derived. `fleet.search` varies these.
 
-    The defaults are the best of 393 trials of `fleet.search` (40,797; the hand-picked values
-    it started from scored 42,001). They are fitted to the Big Order and mean nothing beyond it.
+    The defaults are the best found by `fleet.search`, most recently 37,291 after the runner
+    began picking orders (38,268 before that search). They are fitted to the Big Order and mean
+    nothing beyond it.
     """
 
     blocked: float = 7.0  # the auction: an order's bid for a stop it would have to wait for
-    drain: float = 0.7  # the auction: weight on the fraction of a pallet's stock a stop would take
+    drain: float = 1.4  # the auction: weight on the fraction of a pallet's stock a stop would take
     jitter: float = 1.0  # the auction: random noise added to each bid (0 = ties go to file order)
-    seed: int = 431  # for that noise
-    companion_below: float = 0.14875  # a pallet joins a refill trip if below this fraction of capacity
-    urgent: float = 0.012  # the runner goes for a pallet whose stock lasts less than this fraction of the run
+    seed: int = 322  # for that noise
+    companion_below: float = 0.2975  # a pallet joins a refill trip if below this fraction of capacity
+    urgent: float = (
+        0.0216  # the runner goes for a pallet whose stock lasts less than this fraction of the run
+    )
     enough: float = 0.68  # ...unless it holds this fraction of what the rest of the run needs from it
     lean_left: float = 1.5  # three-pallet rows put their busiest SKU this many columns from the left end
     lean_right: float = 1.5  # two-pallet rows, from the right end
     collect_tries: int = 12  # the runner gives up collecting a blocked pallet after this many tries
-    put_back_tries: int = 5  # the runner backs off after this many failed tries to put a pallet back
-    nap: int = 3  # timesteps a robot waits before trying again when it can't plan anything
+    put_back_tries: int = 7  # the runner backs off after this many failed tries to put a pallet back
+    nap: int = 4  # timesteps a robot waits before trying again when it can't plan anything
     start_sides: str = "LRLL"  # which end each picker enters its lane from
     floater: bool = True  # the runner takes orders itself when nothing needs refilling
-    float_margin: float = 1.0  # ...meaning nothing would become urgent even at this multiple of `urgent`
+    float_margin: float = 0.595  # ...meaning nothing would become urgent even at this multiple of `urgent`
 
 
 STAGING_Y = 18  # staged pallets wait here, each with a free cell to its south
