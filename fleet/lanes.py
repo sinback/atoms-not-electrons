@@ -32,6 +32,7 @@ re-gripped from below (see docs/design/docking-geometry.md), and pushed up into 
 from __future__ import annotations
 
 import os
+import random
 import sys
 from collections import Counter
 from dataclasses import dataclass, field
@@ -49,12 +50,35 @@ BOTTOM = HEIGHT - 1
 ZONE_BOTTOM = (
     14  # rack pallets at or above this row stand where the shelf (and the runner's room below it) will be
 )
-BLOCKED = 10.0  # an order's bid for a stop it would have to wait for (see Solver._choose_order)
-COMPANION_BELOW = 0.35  # a pallet joins another's refill trip if it is below this fraction of capacity
+MAX_TIMESTEPS = 70_000  # a run that gets this far is going nowhere
+
+
+@dataclass(frozen=True)
+class Tuning:
+    """Every number in the solver that was chosen rather than derived. `fleet.search` varies these."""
+
+    blocked: float = 10.0  # the auction: an order's bid for a stop it would have to wait for
+    drain: float = 1.0  # the auction: weight on the fraction of a pallet's stock a stop would take
+    jitter: float = 0.0  # the auction: random noise added to each bid (0 = ties go to file order)
+    seed: int = 0  # for that noise
+    companion_below: float = 0.35  # a pallet joins a refill trip if below this fraction of capacity
+    urgent: float = 0.004  # the runner goes for a pallet whose stock lasts less than this fraction of the run
+    enough: float = 0.8  # ...unless it holds this fraction of what the rest of the run needs from it
+    lean_left: float = 1.5  # three-pallet rows put their busiest SKU this many columns from the left end
+    lean_right: float = 1.5  # two-pallet rows, from the right end
+    collect_tries: int = 12  # the runner gives up collecting a blocked pallet after this many tries
+    put_back_tries: int = 4  # the runner backs off after this many failed tries to put a pallet back
+    nap: int = 2  # timesteps a robot waits before trying again when it can't plan anything
+    start_sides: str = "LLLL"  # which end each picker enters its lane from
+
+
 STAGING_Y = 18  # staged pallets wait here, each with a free cell to its south
 
 
-def column_order(n: int) -> list[int]:
+DEFAULT = Tuning()
+
+
+def column_order(n: int, tuning: Tuning = DEFAULT) -> list[int]:
     """The shelf columns for SKUs with n pallets, the column for the most-demanded SKU first.
 
     Alternate rows lean opposite ways: the three-pallet rows (0, 2, 4) keep their busiest SKUs
@@ -66,7 +90,7 @@ def column_order(n: int) -> list[int]:
     to the end (or 0.5 columns in) deadlocks the runner and a picker at the lane's end: each
     stands on the cell the other wants. See fleet/README.md.
     """
-    busiest = SHELF_X[0] + 1.5 if n == 3 else SHELF_X[-1] - 1.5
+    busiest = SHELF_X[0] + tuning.lean_left if n == 3 else SHELF_X[-1] - tuning.lean_right
     return sorted(SHELF_X, key=lambda x: (abs(x - busiest), x))
 
 
@@ -90,8 +114,10 @@ class Trip:
 
 
 class Solver:
-    def __init__(self, wl: Worklist) -> None:
+    def __init__(self, wl: Worklist, tuning: Tuning = DEFAULT) -> None:
         self.wl = wl
+        self.tuning = tuning
+        self.rng = random.Random(tuning.seed)
         self.fleet = Fleet(
             robot_cell=[tuple(r.position) for r in wl.robots],
             free_at=[0] * len(wl.robots),
@@ -112,7 +138,7 @@ class Solver:
         self.items = [tuple(o.demand.items()) for o in wl.orders]
         self.fulfilled = 0
         self.done_at = 0
-        self.pickers = {r: Picker(lane=r) for r in range(4)}
+        self.pickers = {r: Picker(lane=r, side=tuning.start_sides[r]) for r in range(4)}
         self.trip: Trip | None = None
         self.trips = 0
         self.backoffs = 0
@@ -135,7 +161,7 @@ class Solver:
         column: dict[int, int] = {}
         for n in (3, 2):
             skus = sorted((s for s in copies if copies[s] == n), key=lambda s: -wl.total_demand[s])
-            order = column_order(n)
+            order = column_order(n, self.tuning)
             assert len(skus) <= len(order), "a pallet row can't hold this many SKUs"
             column.update(zip(skus, order, strict=False))
         # Pallets standing where the shelf will be are assigned first, so they get the top rows
@@ -315,9 +341,10 @@ class Solver:
         Ties go to the earlier order in the file.
         """
         about_to_go = set(self.trip.collect) if self.trip else set()
+        tuning = self.tuning
         best, best_cost = None, 0.0
         for order in self.unassigned:
-            cost = 0.0
+            cost = self.rng.random() * tuning.jitter if tuning.jitter else 0.0
             for sku, n in self.items[order]:
                 pallet = self.wall_pallet.get(sku)
                 if pallet is None:
@@ -326,13 +353,13 @@ class Solver:
                     self.stock[pallet] < n or self.gone_at[pallet] != INF
                 ):
                     cost += (
-                        100 * BLOCKED
+                        100 * tuning.blocked
                     )  # it must be picked on the way in, so the picker couldn't even start
                     continue
                 if self.stock[pallet] < n or self.gone_at[pallet] != INF or pallet in about_to_go:
-                    cost += BLOCKED
+                    cost += tuning.blocked
                 else:
-                    cost += n / self.stock[pallet]
+                    cost += tuning.drain * n / self.stock[pallet]
                 if best is not None and cost >= best_cost:
                     break
             else:
@@ -457,11 +484,11 @@ class Solver:
             if self.ready_at[p] == INF or self.gone_at[p] != INF:
                 continue
             rate = self.wl.total_demand[self.sku[p]] * self.share[p]
-            still_needed = self.remaining[self.sku[p]] * self.share[p] * 0.8
+            still_needed = self.remaining[self.sku[p]] * self.share[p] * self.tuning.enough
             if self.stock[p] >= still_needed:
                 continue  # enough for the rest of the run
             left = self.stock[p] / rate  # the fraction of the whole run this stock lasts
-            if left < 0.004 and (best is None or left < best_left):
+            if left < self.tuning.urgent and (best is None or left < best_left):
                 best, best_left = p, left
         return best
 
@@ -478,8 +505,8 @@ class Solver:
         for p, (_x, y) in self.slot.items():
             if p == first or y != row or self.ready_at[p] == INF or self.gone_at[p] != INF:
                 continue
-            still_needed = self.remaining[self.sku[p]] * self.share[p] * 0.8
-            if self.stock[p] < min(still_needed, COMPANION_BELOW * self.cap[p]):
+            still_needed = self.remaining[self.sku[p]] * self.share[p] * self.tuning.enough
+            if self.stock[p] < min(still_needed, self.tuning.companion_below * self.cap[p]):
                 rate = self.wl.total_demand[self.sku[p]] * self.share[p]
                 low.append((self.stock[p] / rate, p))
         return [p for _, p in sorted(low)[:2]]
@@ -506,7 +533,7 @@ class Solver:
                 trip.tries = 0
                 return True
             trip.tries += 1
-            if trip.tries > 12:  # blocked for a while: leave this one for a later trip
+            if trip.tries > self.tuning.collect_tries:  # blocked for a while: leave this one for a later trip
                 trip.tries = 0
                 trip.collect.pop(0)
                 if not trip.collect and not trip.held:
@@ -525,11 +552,14 @@ class Solver:
             trip.tries = 0
             return True
         trip.tries += 1
-        if trip.tries > 4:  # someone is in the way, perhaps waiting for the cell we stand on: back off
+        if (
+            trip.tries > self.tuning.put_back_tries
+        ):  # someone is in the way, perhaps waiting for the cell we stand on: back off
             trip.tries = 0
             self.backoffs += 1
-            if self.backoffs == 40:
-                self._explain_stuck()
+            if self.backoffs == 300:
+                if self.progress:
+                    self._explain_stuck()
                 raise RuntimeError(f"the runner keeps backing off at timestep {now}")
             chain = Chain(f, RUNNER, now)
             try:
@@ -641,14 +671,17 @@ class Solver:
                 if ok:
                     acted = True
                 else:
-                    self.sleep[r] = now + 2
+                    self.sleep[r] = now + self.tuning.nap
             if acted:
                 idle_since = now
             if now - idle_since > 600 and all(f.free_at[r] <= now for r in robots):
-                self._explain_stuck()
+                if self.progress:
+                    self._explain_stuck()
                 raise RuntimeError(
                     f"stuck at timestep {now}: {self.fulfilled} orders done, {len(self.jobs)} jobs left"
                 )
+            if now > MAX_TIMESTEPS:
+                raise RuntimeError(f"still running at timestep {now}: {self.fulfilled} orders done")
             if self.progress and now // 2000 != self._shown:
                 self._shown = now // 2000
                 print(
@@ -663,7 +696,7 @@ class Solver:
         return f
 
 
-def solve(wl: Worklist) -> Solver:
-    solver = Solver(wl)
+def solve(wl: Worklist, tuning: Tuning = DEFAULT) -> Solver:
+    solver = Solver(wl, tuning)
     solver.solve()
     return solver
