@@ -60,6 +60,31 @@ class Fleet:
         for p, c in enumerate(self.pallet_cell):
             self.rests[c] = [PalletRest(p, 0)]
 
+    def trade_places(self, a: int, b: int, now: int) -> bool:
+        """Two idle, adjacent robots swap cells in timestep `now`. False if that isn't possible.
+
+        This is the head-on swap the referee accepts (vendor/ti-testbench/README.md, gap 1), used
+        deliberately: in a one-cell-wide lane it is the only way one robot gets past another.
+        """
+        ca, cb = self.robot_cell[a], self.robot_cell[b]
+        if not self.allow_swaps or abs(ca[0] - cb[0]) + abs(ca[1] - cb[1]) != 1:
+            return False
+        if self.free_at[a] > now or self.free_at[b] > now or a in self.carrying or b in self.carrying:
+            return False
+        for cell in (ca, cb):  # nobody else may be booked onto either cell from now on
+            if self.last_booking.get(cell, -1) > now:
+                return False
+        for robot, start, end in ((a, ca, cb), (b, cb, ca)):
+            self.bookings[(start[0], start[1], now)] = robot
+            self.bookings[(end[0], end[1], now + 1)] = robot
+            self.robot_cell[robot] = end
+            self.free_at[robot] = now + 1
+            self.actions.append((now, robot, "move", end[0], end[1]))
+        self.last_booking[ca] = self.last_booking[cb] = now + 1
+        self.robot_rest[cb] = (a, now + 1)
+        self.robot_rest[ca] = (b, now + 1)
+        return True
+
     def solution_text(self) -> str:
         return "".join(f"{t} {r} {kind} {x} {y}\n" for t, r, kind, x, y in sorted(self.actions))
 
