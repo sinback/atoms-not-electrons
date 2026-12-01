@@ -139,3 +139,121 @@ Branch coverage went from 89% to 100%. We set the threshold at 95%, not 100%. It
 **The score kept improving after row switches stopped.** Row switches flattened at about 14 per order a third of the way along the dial; the rest of the gain came from less backtracking and much less waiting. The measuring tool counts waiting as "idle" but can't say what the pickers were waiting for, so we report it as unexplained rather than guess.
 
 **Leaning all the way deadlocked the solver.** With the busiest SKUs in the very end columns, the run stopped at about timestep 9,800. Dumping the solver's state showed a swap: the runner stood on the cell a picker needed, the picker stood on the cell the runner needed, and every other picker was waiting on an empty pallet the runner could no longer reach. That's a bug in the planning, not the layout, and the runner code belonged to another agent's branch, so we documented it instead of fixing it here. The layout we kept is one column short of that cliff, and the full-run test pins its score, so a change elsewhere that tips it over will show up.
+
+---
+
+## Milestone 6: five robots, four lanes, and a climb from 52,986 to 42,001
+
+This entry covers a day and a half of work on the multi-robot solver in `fleet/`. It is long on purpose: the reasoning changed several times, and the numbers are what changed it.
+
+### Where we started
+
+The single-robot "supermarket" (see `naive/`, in its own PR) scored 172,541 and put us at #86 on the leaderboard. The board only shows a few rows around your own, and nothing at all until you have submitted. Just below us was a cliff: the next entry down needed nearly twice our timesteps. That told us the supermarket's one idea, bring the pallets to the fulfillment row once and then stay there, was the dividing line between two kinds of solution. Four of our five robots were parked, so the next step was obvious.
+
+### The design: shared shelves
+
+**The constraint that shaped everything was the pallet count.** Every robot must be able to reach every SKU in an order, because a robot can only fulfill when its storage matches one order exactly, and robots can't hand items to each other. The Big Order has 240 pallets for 100 SKUs: 45 SKUs with three pallets, 50 with two, 5 with one. That is far too few to give five robots a full shelf each.
+
+**So pallets are shared between neighbours.** Five rows of pallets run across the top of the warehouse with a lane between each pair. A robot in a lane reaches the row above it and the row below it, so each row serves two lanes. Rows alternate between the three-pallet SKUs (rows 0, 2, 4) and the two-pallet SKUs (rows 1, 3). That gives exactly four lanes complete coverage and uses all 240 pallets. A fifth lane would need a third copy of the two-pallet SKUs, which doesn't exist.
+
+**The five single-pallet SKUs stand beside the side corridors,** against the walls. Every robot passes through a corridor at the start and end of each order on its way to row 0, so a single pallet there serves all four lanes at no extra travel.
+
+**The fifth robot is the refill runner.** Lanes are two cells wide so that it can stand below a pallet, dock it on its north side, and step back to pull it out of its row.
+
+### How five robots avoid each other: bookings
+
+We did not write collision avoidance. Each robot plans a short *chain* of timesteps (walk here, dock that, pick three) and books every cell it will occupy, and every cell of any pallet it drags, for each of those timesteps. A robot planning later routes around the bookings. Nothing is ever re-planned: first to book wins. A robot with no plan is assumed to stay where it is forever, and a chain may only end somewhere no later booking needs. The whole mechanism is `fleet/core.py`.
+
+To stay clear of the referee's validator gaps, a robot may only enter a cell that is empty both before and after the move. That rules out swaps and tailgating by construction.
+
+### Setup, and the re-grip that made it parallel
+
+sinback asked whether a docked pallet can really never turn around its robot. It can't while docked, but a robot can undock, walk round, and dock from another side: four timesteps for a quarter turn. We confirmed that against the referee and wrote it down (`docs/design/docking-geometry.md`, in the naive PR), calling it an option nobody used.
+
+**The fleet's setup is built on it.** A rack pallet can only be reached from its aisle, so it starts on the robot's east or west side. Pushing it up into a shelf slot needs it on the north side. So every pallet is pulled sideways into the aisle, re-gripped from below, carried to its slot and pushed in. Because every slot is filled from below, slots can be filled in any order, by all five robots at once. The solution file has 743 docks, and that number is exactly what this account predicts: two for each of 235 shelf pallets, one more for the 15 that were staged, one for each of the 5 wall pallets, and one for each of 253 refills. We had no visualizer; that count, from a file the referee accepted, was how we knew what the robots were doing.
+
+**Order matters during setup,** because the lower lanes overlap the top rack block. The first version left 17 pallets stranded: slots in the lower rows had been filled before the racks standing in the lanes were emptied. Now pallets in that zone leave first. Those bound for the top three rows go straight there, and those bound for the lower two wait in a staging row in the middle cross-aisle until the zone is clear.
+
+**A better heuristic fixed two problems at once.** The route search first used straight-line distance as its guide, and gave up on long detours: the last two pallets could never find their way into a lane from its far end. Guiding it with a true distance map (a breadth-first field spreading out from the goal) fixed that, and setup's run time fell from 260 seconds to under 3.
+
+### What the referee caught
+
+Every one of these was in our own booking logic, and every one was found by the referee or the strict simulator, not by reading the code:
+
+- A pallet set down in the middle of a re-grip wasn't checked against another robot's booked path. Two robots re-gripping neighbouring pallets walked into each other's.
+- The same check was missing at the moment of re-docking.
+- One chain could pick twice from the same wall pallet (once for the order it was finishing, once for the next) and count the stock once. The referee stopped the run at timestep 34,716 on a pick from an empty pallet.
+
+### 52,986, and an estimate that was wrong
+
+The first complete run scored **52,986**, and moved us to #41. We had guessed 40,000 to 45,000. The solution file showed why: the runner, carrying one pallet per trip, made 253 trips and was busy for almost the whole run, and pickers spent 18% of all robot-time waiting.
+
+### The runner carries three (47,765)
+
+A robot on the bottom row refills everything docked to it, and can hold a pallet on its west, east and north sides (not south: that cell is off the grid). Every shelf pallet starts on the north side, so to collect a second one the first is re-gripped onto a side, inside the lane. The most urgent pallet is collected last and put back first, so that it is away the shortest.
+
+**The idea took minutes. Three deadlocks took the rest.** Each only appeared when a full run stopped moving, and each needed a dump of who was waiting for what:
+
+- A picker waiting for a pallet stood one column from its slot, exactly where the wider runner needed to stand.
+- The runner, unable to put a pallet back, rested on the cell a picker was waiting to use.
+- A picker stood where the runner's *side* pallet needed to pass.
+
+The rules that came out of it: a picker with nothing it can pick moves to the far end of its lane whenever the runner has work there; the runner backs off to the open floor after a few failed tries; robots with no orders left leave their lanes. Refills went from 253 in 253 trips to 269 in 121, and the score to **47,765**. That was a 10% gain, less than hoped, and the next measurement explained why.
+
+### Measuring instead of estimating
+
+Our guesses about where the time went had been wrong twice, so we wrote `fleet.measure`. It reads only the solution file, and sorts every picker timestep into picking, moving along the lane, switching between the lane's two rows, corridor travel, backtracking, and standing idle. At 47,765, per order:
+
+| | Timesteps per order |
+|---|---|
+| Picking | 64.5 |
+| Crossing the lane, net | 52.0 |
+| Switching rows | 23.3 |
+| Idle | 14.1 |
+| Corridor | 14.0 |
+| Backtracking | 10.4 |
+
+Three findings. Row switching was worse than estimated (we had said 18). The runner was no longer the bottleneck. And the net crossing, 52, is close to a hard limit for fixed shelves: a robot in a lane touches at most two pallets per step, so 95 SKUs need about 48 cells of lane, and an order's SKUs are scattered along all of it.
+
+### An experiment: two agents, the same issues
+
+sinback wanted to know what a cheaper agent could do with a well-specified task, so two pieces of work were written up as issues and given to another agent, on its own branch, told not to read ours.
+
+- **The three-pallet runner (issue #26)** was implemented twice. Ours scored 47,765 with 121 trips. The other agent's scored **47,237** with 158 trips (PR #29). It carried fewer pallets per trip and still finished sooner. We haven't yet studied why; a shorter time away per pallet is the likely reason.
+- **The row layout (issue #27)** went only to the other agent. The issue proposed leaning alternate rows toward opposite ends. The agent turned that into a dial, measured eleven settings, and took the base solver from 52,986 to **45,210** (PR #28, described in the interlude above). That single layout change beat each of our two planning changes.
+
+The lesson we take from it: the issue that produced the biggest gain was the one that came with a measurement (23.3 row switches per order) and a tool to check it. A clear number to move did more than a clever mechanism.
+
+### Orders bid for pickers (45,691)
+
+Orders in the file are independent, so any order can go to any lane. When a picker is free, every waiting order now bids what it would cost that lane right now: a fixed, large amount for each stop whose pallet is away, about to be collected, or too low; and the fraction of stock taken for each other stop. The cheapest order wins. This is the auction from the early design note (`docs/design/advertisements.md`), at the one place it turned out to matter, and it is about twenty lines. Idle time fell from 14.1 to 9.5 per order, backtracking from 10.4 to 7.4, and the score to **45,691**: #32, with #30 at 44,681.
+
+### Putting it together (42,138), then making it fast (42,001)
+
+Merging the row lean into our branch gave **42,138**. Per order: row switches 23.3 to 13.9, idle 9.5 to 3.8, 156.9 timesteps in all.
+
+A run took 70 seconds, too slow to experiment with. Profiling showed one function taking 85% of that: the distance field, rebuilt across the whole warehouse for every one of 43,000 walks, most of them a picker moving three or four cells. sinback asked whether this was a job for the BFS fields in the design note, and it was: once the shelf is built its slots are the only walls, so a field for each standing cell is computed once and read by every robot that walks there. Runs now take 19 seconds. Robots choose slightly different routes among equally short ones, which moved the score to **42,001**. The full run is now part of the default test suite, and pins the score.
+
+### Searching the numbers
+
+Thirteen numbers in the solver were chosen by hand: the auction's weights, when the runner considers a pallet urgent, how far the rows lean, retry counts, which end each picker starts from. They now live in one object, `lanes.Tuning`, and `fleet.search` hill-climbs over them, four runs at a time, with the solver's score as the objective. There is only one worklist, so fitting it as tightly as possible is the goal, not a hazard. Winners are confirmed by the referee before anyone believes them. The first search is running as this is written.
+
+### Ideas we set aside, and why
+
+- **Deep learning.** The problem is small, fully known and deterministic, with an exact simulator. A learned policy would spend enormous compute rediscovering what the layout encodes, and couldn't be checked by reading it. Search over a handful of numbers is the sane version.
+- **Brute-force submissions to the leaderboard.** We have the referee's own code locally. Trying things there is free and isn't spam.
+- **Using the referee's swap gap.** It lets two robots trade cells. It wouldn't help a robot that is too wide for a corridor, and it's the one thing the written rules forbid.
+- **Widening the top corridors** so top-row pallets could travel three at a time. The top row serves one lane and needs the fewest refills (about 28 of 269), and the runner was no longer the bottleneck.
+- **Pickers carrying the busiest pallets with them.** It would need four copies of each such SKU, and the busiest have three.
+- **An ASCII visualizer.** Dropped earlier; this milestone was debugged with state dumps, action counts and the referee.
+
+### Where this leaves us
+
+At 42,001, five robots spend 210,005 robot-timesteps to do 65,506 picks and fulfills: 31% of the fleet's time is useful work. The rest is pickers walking (about 88 moves per order), a runner that never picks, and setup. We estimate fixed shelves bottom out near 25,000 even with five perfect pickers. If the top of the leaderboard is below that, the leaders are moving pallets to robots during the run, which is the mobile-shelf idea from the first design note, and a redesign.
+
+### What we'd tell ourselves at the start
+
+- **Measure before estimating.** Three estimates in this milestone were off by 10 to 20%. The measuring script took an hour and has guided every change since.
+- **The referee finds what review doesn't.** Every real bug was caught by a rejected timestep with a robot, a cell and a rule in the message.
+- **Deadlocks are the cost of every coordination change.** They don't show up in tests of the parts, only in the full run. Make the full run fast and keep it in the test suite.
+- **Speed is a feature of the solver.** At 70 seconds a run we tried things one at a time. At 19 we can search.
