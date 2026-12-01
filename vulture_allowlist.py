@@ -6,12 +6,16 @@ parses this file; nothing imports it.
 """
 
 from guardrails.manifest import find_mismatches
-from warehouse.model import Order
+from warehouse.sim.actions import format_solution
+from warehouse.sim.world import World
 
 find_mismatches  # pins check: tests/test_protected_files.py (run in CI)
-Order.demand  # public API for the upcoming simulator/solver; exercised in tests/test_parser.py
 
 # guardrails/pretooluse.py configures a shlex.shlex lexer; the shlex module reads these.
 _.whitespace
 _.whitespace_split
 _.commenters
+
+# Simulator API for the solvers (milestones 5 and 6); exercised in tests/test_sim_*.py.
+format_solution  # solvers write their submission file with it
+World.copy  # solvers' lookahead: try actions on a copy, keep the real state untouched
