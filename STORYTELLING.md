@@ -142,7 +142,7 @@ Branch coverage went from 89% to 100%. We set the threshold at 95%, not 100%. It
 
 ---
 
-## Milestone 6: five robots, four lanes, and a climb from 52,986 to 36,533
+## Milestone 6: five robots, four lanes, and a climb from 52,986 to 36,334
 
 This entry covers two days of work on the multi-robot solver in `fleet/`. It is long on purpose: the reasoning changed several times, and the numbers are what changed it.
 
@@ -400,6 +400,29 @@ They also corrected us three times. We had said an arbitrary seed averages about
 **One "obviously simple" follow-up that lost badly.** The audit found 45 pallets refilled late in the run and less than half used by the end. So we tried not refilling a pallet when the SKU's pallets, between them, already held everything the rest of the run needed. Over four seeds the score went from 37,065 to 38,893. The stock exists, but in another lane's pallet, and the pickers in this lane still run dry; the refills happen anyway, later, one pallet at a time, after someone has waited. The option was removed. A refill that looks wasteful at the end of the run was cheap insurance at the time it was made.
 
 sinback then suggested the narrower rule: stop making refills ahead of need only once few orders remain to be handed out. Over four seeds, with that cutoff at 0, 5, 10, 20, 40 and 80 orders, the mean score was 37,065, 37,046, 37,193, 37,282, 37,352 and 37,807. A cutoff of 5 is indistinguishable from none, and every larger one is worse. Both versions were removed. With five robots working in parallel, "few orders left to hand out" still means dozens of picks in progress that depend on those pallets.
+
+### Two fixes from the studies, measured: one lost, one won (36,334)
+
+The studies suggested two changes. We judged both on mean score over many seeds, because one seed moves the score by more than either change could.
+
+**Dealing the last orders largest-first: lost.** Study 01 found that a picker sits finished for 83 to 230 timesteps at the end. The idea: with few orders left, hand out the largest first so the small ones even out the finish. Means over eight seeds: off 37,046; last 8 orders 37,053; last 15, 37,061; last 30, 37,113; last 60, 37,261. No cutoff helped and large ones hurt, because the largest order is usually not the cheapest one for the lane that asks. Removed.
+
+**Who is on the picker's standing cell?** Study 02 found that half the backtracking comes from a booked standing cell, "often with robot 4 on it". We instrumented the solver (four seeds) to ask what robot 4 was doing each time. Of 655 occasions when a robot skipped its next stop in line:
+
+| Why the stop was skipped | Occasions |
+|---|---|
+| Standing cell booked by the fifth robot while it was picking an order | 208 |
+| Standing cell booked by the lane's own picker (the fifth robot is the one skipping) | 194 |
+| Pallet away being refilled, or not back yet | 190 |
+| Standing cell booked by the fifth robot on a refill trip (body or dragged pallet) | 36 |
+| Pallet out of stock | 17 |
+| Other | 10 |
+
+So it is not refilling that gets in the way. It is two pickers in one lane wanting the same pallet at the same moment, which happens because both want the busiest SKUs. The robot on the cell has booked it "forever" (nothing is re-planned, so a resting robot is assumed to stay), and the other robot skipped the stop and walked back for it later.
+
+**The fix: wait once.** If another robot is standing on the cell for the next stop in line, the picker waits one nap (3 timesteps) before skipping. Paired over 32 seeds, the mean fell by about 120 timesteps (standard error about 50); waiting twice or four times was worse (37,329 and 37,209 against 37,046 on eight seeds). The best of the 25 seeds we tried scores **36,334**, accepted by the referee, with no head-on swaps.
+
+Lesson: the study pointed at the right place but the wrong cause. Counting what the blocking robot was doing took one small script and changed the fix from "keep the refiller out of lanes" to "wait three timesteps".
 
 ### Checked against numbers we already had: placing SKUs that go together
 

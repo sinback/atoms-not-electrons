@@ -104,7 +104,7 @@ class Tuning:
     blocked: float = 7.0  # the auction: an order's bid for a stop it would have to wait for
     drain: float = 0.84  # the auction: weight on the fraction of a pallet's stock a stop would take
     jitter: float = 0.0  # the auction: random noise added to each bid (0 = ties go to file order)
-    seed: int = 471  # for that noise
+    seed: int = 111  # for that noise
     companion_below: float = 0.44625  # a pallet joins a refill trip if below this fraction of capacity
     # The runner goes for a pallet whose stock lasts less than this fraction of the run...
     urgent: float = 0.0216
@@ -118,6 +118,7 @@ class Tuning:
     # Robots may follow one another closely and trade places head-on. The referee accepts both;
     # the second is one of its validator gaps. SUBMISSIONS.md records which uploads used it.
     swaps: bool = False
+    wait_for_cell: int = 1  # times a picker waits for a robot on its next standing cell before skipping
     haul_extra: int = 2  # setup: how many more pallets (0 to 2) a robot takes along on one haul
     self_refill: bool = True  # narrow lanes: a picker facing an empty pallet refills it itself
     burst: int = 0  # a picker books at most this many picks at once (0 = a whole stop), so others can pass
@@ -172,6 +173,7 @@ class Picker:
     order: int | None = None
     stops: list[tuple[int, int]] = field(default_factory=list)  # (pallet, quantity) still to pick
     in_lane: bool = False
+    waited: int = 0  # times in a row it has waited for another robot to leave its next standing cell
 
 
 @dataclass
@@ -638,7 +640,14 @@ class Solver:
                     chain.walk(self.lane_cells[me.lane], forever=True)
                 chain.commit()
             except NoPlan:
+                # Another robot is standing where this one must stand. Skipping the stop means
+                # walking back for it later, so wait a moment first: the other is probably picking.
+                taken = any(f.robot_cell[r] == stand for r in range(len(f.robot_cell)) if r != robot)
+                if i == 0 and taken and me.waited < self.tuning.wait_for_cell:
+                    me.waited += 1
+                    return False
                 continue
+            me.waited = 0
             if n == need:
                 del me.stops[i]
             else:

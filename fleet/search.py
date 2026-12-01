@@ -44,6 +44,7 @@ MOVES = {
     "collect_tries": ("step", 2, 40),
     "put_back_tries": ("step", 1, 20),
     "nap": ("step", 1, 6),
+    "wait_for_cell": ("choice", [0, 1, 2]),
     "float_margin": ("scale", 0.05, 6.0),
     "quick_stops": ("choice", [True, False]),
     "swaps": ("choice", [True, False]),
