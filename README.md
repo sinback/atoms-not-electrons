@@ -2,7 +2,7 @@
 
 A planner for a fleet of warehouse robots, written for [Tutor Intelligence](https://tutorintelligence.com)'s take-home challenge. Five robots on a 60×40 grid must fulfill 1,000 orders as fast as possible, picking items from pallets, delivering orders at the top row, and dragging empty pallets to the bottom row to refill. The score is the total number of timesteps. The full problem statement is [`PROJECT_INSTRUCTIONS.md`](PROJECT_INSTRUCTIONS.md).
 
-> **Status:** Milestones 0 (repository guardrails) and 1 (worklist parser) are done. See [`MILESTONES.md`](MILESTONES.md), and [`STORYTELLING.md`](STORYTELLING.md) for the reasoning behind each step.
+> **Status:** Milestones 0 (repository guardrails), 1 (worklist parser), 2 (vendored referee) and 3 (simulator) are done. See [`MILESTONES.md`](MILESTONES.md), and [`STORYTELLING.md`](STORYTELLING.md) for the reasoning behind each step.
 
 ## Layout
 

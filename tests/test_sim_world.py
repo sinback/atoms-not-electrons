@@ -1,0 +1,66 @@
+"""World: live state, copies for lookahead, and the `simulate` CLI."""
+
+from __future__ import annotations
+
+from collections import Counter
+from pathlib import Path
+
+import pytest
+
+from warehouse.__main__ import main
+from warehouse.parser import load_worklist, parse_worklist
+from warehouse.sim.actions import parse_solution
+from warehouse.sim.systems import step
+from warehouse.sim.world import World
+
+REPO = Path(__file__).resolve().parents[1]
+TOY = "1\n5 1\n1\n10\n1\n5 2 0\n1\n0\n"  # one robot above one pallet, one single-unit order
+TOY_SOLUTION = "0 0 pick 5 2\n1 0 move 5 0\n2 0 fulfill 0 0\n"
+
+
+def test_from_worklist_matches_the_initial_layout() -> None:
+    wl = load_worklist(REPO / "worklists/BIG_ORDER.txt")
+    world = World.from_worklist(wl)
+    assert (world.robot_count, world.pallet_count, world.order_count) == (5, 240, 1000)
+    assert (world.rx[0], world.ry[0]) == (wl.robots[0].position.x, wl.robots[0].position.y)
+    assert world.count == world.max_count == [wl.sku_capacities[p.sku] for p in wl.pallets]
+    assert world.robot_at(world.rx[3], world.ry[3]) == 3
+    assert world.pallet_at(wl.pallets[7].position.x, wl.pallets[7].position.y) == 7
+    assert world.robot_at(-1, 0) == world.pallet_at(60, 0) == -1  # off the grid is empty
+    assert not world.completed
+
+
+def test_copy_is_fully_independent() -> None:
+    world = World.from_worklist(parse_worklist(TOY))
+    lookahead = world.copy()
+    actions = parse_solution(TOY_SOLUTION, 1)
+    for t in range(3):
+        assert step(lookahead, actions.actions_at(t)).violation is None
+    assert lookahead.completed and lookahead.tick == 3
+    # The original saw none of it.
+    assert (world.tick, world.ry[0], world.count[0], world.fulfilled_count) == (0, 1, 10, 0)
+    assert world.storage[0] == Counter() and world.robot_at(5, 1) == 0 and world.robot_at(5, 0) == -1
+
+
+def test_cli_scores_a_complete_solution(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    (tmp_path / "wl.txt").write_text(TOY)
+    (tmp_path / "s.txt").write_text(TOY_SOLUTION)
+    assert main(["simulate", str(tmp_path / "s.txt"), "--worklist", str(tmp_path / "wl.txt")]) == 0
+    assert "score: 3" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("solution", "message"),
+    [
+        ("0 0 pick 5 2\n", "incomplete"),
+        ("0 0 move 9 9\n", "error[move-not-adjacent]"),
+        ("0 0 jump 5 2\n", "error[unknown-action-kind]"),
+    ],
+)
+def test_cli_reports_failures(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], solution: str, message: str
+) -> None:
+    (tmp_path / "wl.txt").write_text(TOY)
+    (tmp_path / "s.txt").write_text(solution)
+    assert main(["simulate", str(tmp_path / "s.txt"), "--worklist", str(tmp_path / "wl.txt")]) == 1
+    assert message in capsys.readouterr().err
