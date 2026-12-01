@@ -225,6 +225,39 @@ class Chain:
         self.set_down[pallet] = (cell, self.t)
         return pallet
 
+    def snapshot(self) -> tuple:
+        """Everything needed to undo the steps added after this point (see `restore`)."""
+        return (
+            self.t,
+            self.pos,
+            list(self.carry),
+            len(self.states),
+            len(self.acts),
+            dict(self.lifted),
+            dict(self.set_down),
+            len(self.paused),
+            len(self.on_commit),
+        )
+
+    def restore(self, snap: tuple) -> None:
+        """Drop every step added since `snapshot`: for trying an optional detour that may not plan."""
+        self.t, self.pos, carry, states, acts, lifted, set_down, paused, on_commit = snap
+        self.carry = list(carry)
+        del self.states[states:], self.acts[acts:], self.paused[paused:], self.on_commit[on_commit:]
+        self.lifted, self.set_down = dict(lifted), dict(set_down)
+
+    def leave_here(self, pallet: int) -> None:
+        """Undock `pallet` for good, mid-chain. NoPlan if anyone is booked through its cell later.
+
+        A chain's last stop is checked by `walk(forever=True)`. This is the same check for a
+        pallet that is dropped off earlier in the chain and never picked up again.
+        """
+        dx, dy = self.side_of(pallet)
+        cell = (self.pos[0] + dx, self.pos[1] + dy)
+        if self.fleet.last_booking.get(cell, -1) > self.t:
+            raise NoPlan("someone is booked through that slot later")
+        self.undock(pallet)
+
     def side_of(self, pallet: int) -> Cell:
         return next(o for p, o in self.carry if p == pallet)
 

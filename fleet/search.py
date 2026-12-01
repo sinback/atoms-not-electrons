@@ -47,6 +47,7 @@ MOVES = {
     "float_margin": ("scale", 0.05, 6.0),
     "quick_stops": ("choice", [True, False]),
     "swaps": ("choice", [True, False]),
+    "haul_extra": ("choice", [0, 1, 2]),
     "start_sides": (
         "choice",
         ["".join(a + b + c + d) for a in "LR" for b in "LR" for c in "LR" for d in "LR"],
