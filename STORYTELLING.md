@@ -387,6 +387,18 @@ A gain from a design change and a gain from a lucky seed don't add by themselves
 
 We also checked two related ideas with numbers and set them aside. The refill runner can't do setup work on its way back up, because every one of the 240 pallets is needed from the first order. And clearing away the pallets of SKUs that are finished doesn't help: even with orders sequenced purely to finish SKUs early, only three SKUs can be done by the halfway point, and a picker walks past an empty slot just as it walks past a full one.
 
+### Three studies of the best run, done by other agents
+
+With a search running and nothing to do but wait, sinback proposed studying the best solution file for lessons, and farming the work out. Three analysis issues went to other agents, each with one question, a fixed method, a table to deliver and a self-check; all three came back with green CI and no change to the solver's behaviour (`docs/analysis/`).
+
+- **What distinguishes a good seed (100 seeds).** Scores average 37,912 with a standard deviation of 226. Good runs differ from bad in three unrelated ways: less backtracking and idling per order, a less ragged finish (a picker sits finished for 83 timesteps in the best ten runs and 230 in the worst ten), and a fifth robot that picks a couple more orders. Setup, lane balance, row switching and corridor moves don't vary at all.
+- **What pickers wait for.** Six pallets cause half of all backtracking, all of them the busiest SKUs at the lane ends, and the usual cause is not stock: the picker's standing cell is booked, most often with the fifth robot on it. One wall pallet (SKU 34, a single-pallet SKU every lane depends on) accounts for 314 idle timesteps.
+- **A refill audit.** 271 refills against a floor of 212. Companions are not taken too early: without them the score is about 4,250 worse. Pickers almost never wait on a refill.
+
+They also corrected us three times. We had said an arbitrary seed averages about 37,700 (it is 37,912). Our own measuring script counted each order's first move along its lane as backtracking, overstating it by exactly one move per order; that is fixed. And we had put the ragged finish at "at most about 70 timesteps", by dividing the idle time by five, when what matters is the last robot to finish: about 146 between good runs and bad.
+
+**One "obviously simple" follow-up that lost badly.** The audit found 45 pallets refilled late in the run and less than half used by the end. So we tried not refilling a pallet when the SKU's pallets, between them, already held everything the rest of the run needed. Over four seeds the score went from 37,065 to 38,893. The stock exists, but in another lane's pallet, and the pickers in this lane still run dry; the refills happen anyway, later, one pallet at a time, after someone has waited. The option was removed. A refill that looks wasteful at the end of the run was cheap insurance at the time it was made.
+
 ### Checked against numbers we already had: placing SKUs that go together
 
 While brainstorming narrower lanes, sinback proposed crunching the order list to place SKUs that are ordered together next to each other, so that a robot could grab both from one spot. Two parts of that needed correcting, and one part was already measured.
