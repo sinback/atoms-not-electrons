@@ -1,6 +1,6 @@
 # Fleet: four checkout lanes and a refill runner
 
-The first solution that uses all five robots. **Score: 40,797 timesteps**, accepted by the vendored referee and by the strict simulator (the single-robot supermarket in `naive/` scores 172,541).
+The first solution that uses all five robots. **Score: 38,268 timesteps**, accepted by the vendored referee and by the strict simulator (the single-robot supermarket in `naive/` scores 172,541).
 
 ```bash
 PYTHONPATH=src python3 -m fleet                         # about 20 seconds; writes solutions/fleet_lanes.txt
@@ -14,6 +14,7 @@ node vendor/ti-testbench/cli.mjs solutions/fleet_lanes.txt
 - **Rows lean opposite ways.** The three-pallet rows keep their busiest SKUs near the left end, the two-pallet rows near the right, so in each half of a lane a picker mostly picks from one row and rarely switches.
 - **One sweep per order.** A picker crosses its lane once, alternating direction, and fulfills at whichever end it finishes.
 - **Orders bid for pickers.** When a picker is free, every waiting order bids what it would cost that lane right now: a lot for each pallet that is away or too low, a little for each pallet it would drain. The cheapest order wins (`Solver._choose_order`). Orders in the file are independent, so any order can go to any lane at any time.
+- **The fifth robot floats.** Refilling turned out to be a small job: on a doctored worklist where nothing ever runs out, the score is only 3% lower. So the runner takes an order itself whenever nothing needs refilling, sharing a lane with that lane's own picker (lanes are two cells wide), and breaks off mid-order if a picker is waiting on an empty pallet. `Solver._float`.
 - **A runner refills, up to three pallets per trip.** The fifth robot pulls a nearly empty pallet down out of its row (lanes are two cells wide so that it can), re-grips it onto its west or east side, collects up to two more from the same row, and takes them all to the bottom row. The most urgent pallet is collected last and put back first, so it is away the shortest.
 - **Setup uses re-gripping.** Each pallet is pulled out of its rack sideways, re-gripped from below (`docs/design/docking-geometry.md`) and pushed up into its slot, so slots can be filled in any order by all five robots at once.
 - **No collisions by construction.** A robot books every cell it (and any pallet it drags) will occupy, for every timestep of its next few moves. Robots planning later route around the bookings. Nothing is re-planned. See `core.py`.
@@ -29,7 +30,8 @@ The layout is drawn at the top of `lanes.py`.
 | Orders bid for free pickers | 45,691 | Idle time per order 14.1 -> 9.5, backtracking 10.4 -> 7.4; 258 refills in 114 trips |
 | Rows lean opposite ways (from sinback/atoms-not-electrons#28, built on the one-pallet runner, where it scored 45,210) | 42,138 | Row switches per order 23.3 -> 13.9, idle 9.5 -> 3.8 |
 | BFS fields cached per goal (a speed-up: the run takes 19 s, was 70 s) | 42,001 | Routes differ slightly, so the score moved by 137 |
-| Tuning found by `fleet.search` (393 trials, 40 minutes on 4 cores) | **40,797** | 362 of the trials beat the hand-picked values; the median trial scored 41,257 |
+| Tuning found by `fleet.search` (393 trials, 40 minutes on 4 cores) | 40,797 | 362 of the trials beat the hand-picked values; the median trial scored 41,257 |
+| The runner picks orders when nothing needs refilling | **38,268** | It fulfilled 105 of the 1,000 orders; all five robots are now busy about 97% of the run |
 
 Per order, the pickers now spend 64.5 timesteps picking, 59.0 moving along the lane (6.9 of it backtracking), 13.9 switching rows, 14.7 in the corridors and 3.8 idle: 156.9 in all.
 
@@ -44,7 +46,6 @@ prints, per order and per lane, how many timesteps the pickers spend picking, cr
 ## Known weaknesses (the next rungs)
 
 - **Pickers walk about 88 moves per order,** against 65 picks (measured with `fleet.measure`): 52 crossing the lane, 14 switching between its two rows, 15 in the corridors and 7 backtracking. Walking is the largest cost.
-- **The runner never picks,** and it is idle for a large part of the run.
 - **Rows 0 and the wall pallets still travel one per trip:** the corridors beside lane 1 are too narrow for a robot with a pallet on each side.
 - **The solver is specific to the Big Order's pallet counts** (45 / 50 / 5). It asserts if a row can't hold its SKUs.
 
