@@ -184,6 +184,29 @@ class Trip:
     parked: list[tuple[int, bool]] = field(default_factory=list)  # set aside: (pallet, refilled meanwhile)
     refilled: bool = False
     tries: int = 0
+    # Bookkeeping for `Solver.refill_log` only; nothing reads these to make a decision.
+    number: int = -1  # in the order trips were started, including ones that are later abandoned
+    main: int | None = None  # the pallet the trip was started for; the others are companions
+
+
+@dataclass(frozen=True)
+class Refill:
+    """One pallet refilled, as `Solver.refill_log` records it. For analysis only.
+
+    `stock` is what the pallet held when it was docked. It is read when the pallet is put
+    back, after every pick that came before the docking has been committed.
+    """
+
+    trip: int  # Trip.number
+    pallet: int
+    sku: int
+    slot: Cell
+    stock: int
+    capacity: int
+    docked_at: int  # the timestep the robot docked it: no picks from then on
+    ready_at: int  # the first timestep it can be picked again, back in its slot
+    main: bool  # the pallet the trip was started for, not a companion
+    starved: bool  # a picker found it too low to pick from (`Solver.starved`) before it was back
 
 
 class Solver:
@@ -222,6 +245,8 @@ class Solver:
         self.passes = 0  # times two robots traded places to get past each other in a lane
         self.trips: dict[int, Trip | None] = {r.id: None for r in wl.robots}  # each robot's refill trip
         self.trip_count = 0
+        self.trips_started = 0  # numbers trips for the refill log
+        self.refill_log: list[Refill] = []  # every refill, for analysis; never read by the solver
         self.backoffs = 0
         self.progress = bool(os.environ.get("FLEET_PROGRESS"))
         self._shown = -1
@@ -855,7 +880,12 @@ class Solver:
                         return False
                 return False
             # The most urgent pallet is collected last and put back first: it is away the shortest.
-            self.trips[robot] = Trip(collect=[*self._companions(first), first], park=self._in_the_way(first))
+            self.trips[robot] = Trip(
+                collect=[*self._companions(first), first],
+                park=self._in_the_way(first),
+                number=self._number_trip(),
+                main=first,
+            )
         trip = self.trips[robot]
         if trip.park:
             return self._park(robot, now, trip)
@@ -961,6 +991,7 @@ class Solver:
             chain.commit()
         except NoPlan:
             return False
+        self._log_refill(trip, pallet, back_at)
         self.stock[pallet] = self.cap[pallet]
         self.ready_at[pallet] = back_at
         self.gone_at[pallet] = INF
@@ -971,6 +1002,27 @@ class Solver:
             self.trips[robot] = None
             self.trip_count += 1
         return True
+
+    def _number_trip(self) -> int:
+        self.trips_started += 1
+        return self.trips_started - 1
+
+    def _log_refill(self, trip: Trip, pallet: int, back_at: int) -> None:
+        """Record a refill in `refill_log`. Call it before the pallet's stock is reset."""
+        self.refill_log.append(
+            Refill(
+                trip=trip.number,
+                pallet=pallet,
+                sku=self.sku[pallet],
+                slot=self.slot[pallet],
+                stock=self.stock[pallet],
+                capacity=self.cap[pallet],
+                docked_at=self.gone_at[pallet],
+                ready_at=back_at,
+                main=pallet == trip.main,
+                starved=pallet in self.starved,
+            )
+        )
 
     # -- narrow lanes: a pallet leaves its row sideways, through the nearest open end ----------
 
@@ -1016,7 +1068,7 @@ class Solver:
             blockers = self._in_the_way(pallet)
             if any(q in claimed for q in blockers):
                 continue
-            self.trips[robot] = Trip(collect=[pallet], park=blockers)
+            self.trips[robot] = Trip(collect=[pallet], park=blockers, number=self._number_trip(), main=pallet)
             return self._run(robot, now)
         return False
 
@@ -1066,6 +1118,7 @@ class Solver:
         except NoPlan:
             return False
         if refilled:
+            self._log_refill(trip, pallet, back_at)
             self.stock[pallet] = self.cap[pallet]
             self.refills += 1
         self.ready_at[pallet] = back_at
