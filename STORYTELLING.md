@@ -420,3 +420,13 @@ The last four uploads moved us from #86 to #28. The best score we can see on the
 ## Interlude: what makes a good seed
 
 Our best score, 37,106, came from a tuning search that also chose a random seed. We ran the same solver on seeds 1 to 100 to see what a good run does differently ([`docs/analysis/01-what-makes-a-good-seed.md`](docs/analysis/01-what-makes-a-good-seed.md)). The 100 scores run from 37,474 to 38,511 with a mean of 37,912, so seed 471 is 3.6 standard deviations below the mean, partly because the rest of the tuning was searched with it. Each run's score splits exactly into setup, the pickers' time per order times their orders, and the ragged finish. Using that split, the 784 timesteps between the best ten and the worst ten come mostly from backtracking within a sweep and from idle waits, then from lanes finishing unevenly. Setup, lane balance, row switches and corridor moves don't differ at all. The lesson: break the score into parts that must add up before reading correlations, because a correlation with "time per order" is nearly true by construction and says nothing about where to look.
+
+## Interlude: where the pickers wait
+
+Issue sinback/atoms-not-electrons#31 asked which pallets the pickers wait for and walk back to. We added a log of every stop a picker skips (off by default; the run is byte-identical with it on) and blamed each idle timestep and backtracking move on a pallet. The full write-up is `docs/analysis/02-what-pickers-wait-for.md`. Three things surprised us:
+
+- **`fleet.measure` counts one move per order as backtracking that isn't.** It measures an order's spread from the first move's destination, not from where the robot started. Real backtracking is 3.1 per order, not 4.1.
+- **Backtracking is concentrated, but not because of stock.** Six pallets cause half of it, all of them busy SKUs at the lane ends, and the usual reason is a standing cell the runner has booked.
+- **Half of the idle time is waiting planned into routes,** which no log of skipped stops sees. We only found it because the first attribution left half the idle time unexplained.
+
+Idle time and backtracking together are worth at most 3.7% of the run. Walking is still the larger target. This fits the seed interlude above: backtracking and idle are what vary most between seeds, yet the whole gap between the best and worst ten seeds is 784 timesteps, about 2% of a 37,912 mean.
