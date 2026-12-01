@@ -1,6 +1,6 @@
 # Fleet: four checkout lanes and a refill runner
 
-The first solution that uses all five robots. **Score: 37,291 timesteps**, accepted by the vendored referee and by the strict simulator (the single-robot supermarket in `naive/` scores 172,541).
+The first solution that uses all five robots. **Score: 37,106 timesteps**, accepted by the vendored referee and by the strict simulator (the single-robot supermarket in `naive/` scores 172,541).
 
 ```bash
 PYTHONPATH=src python3 -m fleet                         # about 20 seconds; writes solutions/fleet_lanes.txt
@@ -32,7 +32,7 @@ The layout is drawn at the top of `lanes.py`.
 | BFS fields cached per goal (a speed-up: the run takes 19 s, was 70 s) | 42,001 | Routes differ slightly, so the score moved by 137 |
 | Tuning found by `fleet.search` (393 trials, 40 minutes on 4 cores) | 40,797 | 362 of the trials beat the hand-picked values; the median trial scored 41,257 |
 | The runner picks orders when nothing needs refilling | 38,268 | It fulfilled 105 of the 1,000 orders; all five robots are now busy about 97% of the run |
-| Second search, now including when the runner may pick (about 450 trials) | **37,291** | The runner picks 108 orders; the gain flattened after 51 trials |
+| Second search, now including when the runner may pick (520 trials) | **37,106** | 37,291 after 51 trials, then one late improvement |
 
 Per order, the pickers now spend 64.5 timesteps picking, 59.0 moving along the lane (6.9 of it backtracking), 13.9 switching rows, 14.7 in the corridors and 3.8 idle: 156.9 in all.
 
