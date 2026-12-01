@@ -680,8 +680,13 @@ class Solver:
         """
         best, best_left = None, 0.0
         claimed = self._claimed()
+
+        def taken(p: int) -> bool:
+            """Some other trip has this pallet, or one that would have to be set aside to reach it."""
+            return p in claimed or any(q in claimed for q in self._in_the_way(p))
+
         for p in sorted(self.starved):
-            if self.ready_at[p] != INF and self.gone_at[p] == INF and p not in claimed:
+            if self.ready_at[p] != INF and self.gone_at[p] == INF and not taken(p):
                 return p
         for p in self.slot:
             if self.ready_at[p] == INF or self.gone_at[p] != INF or p in claimed:
@@ -691,7 +696,7 @@ class Solver:
             if self.stock[p] >= still_needed:
                 continue  # enough for the rest of the run
             left = self.stock[p] / rate  # the fraction of the whole run this stock lasts
-            if left < self.tuning.urgent * margin and (best is None or left < best_left):
+            if left < self.tuning.urgent * margin and (best is None or left < best_left) and not taken(p):
                 best, best_left = p, left
         return best
 
