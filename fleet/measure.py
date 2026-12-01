@@ -68,6 +68,36 @@ def measure(
     return end, per_picker
 
 
+def passes(solution_path: str, worklist_path: str = "worklists/BIG_ORDER.txt") -> tuple[int, int]:
+    """Returns (follows, swaps) in a solution file.
+
+    A follow is a robot stepping into the cell another robot leaves in the same timestep,
+    going elsewhere: the rules allow it. A swap is two robots trading cells head-on: the
+    referee accepts it, but it is one of its validator gaps. Pallets aren't considered.
+    """
+    wl = load_worklist(worklist_path)
+    pos = {r.id: tuple(r.position) for r in wl.robots}
+    moves: dict[int, dict[int, tuple[int, int]]] = defaultdict(dict)
+    with open(solution_path, encoding="utf-8") as f:
+        for line in f:
+            t, r, kind, x, y = line.split()
+            if kind == "move":
+                moves[int(t)][int(r)] = (int(x), int(y))
+    follows = swaps = 0
+    for t in sorted(moves):
+        leaving = {pos[r]: r for r in moves[t]}
+        for r, to in moves[t].items():
+            other = leaving.get(to)
+            if other is not None and other != r:
+                if moves[t][other] == pos[r]:
+                    swaps += 1  # counted once from each side
+                else:
+                    follows += 1
+        for r, to in moves[t].items():
+            pos[r] = to
+    return follows, swaps // 2
+
+
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     score, per_picker = measure(args[0] if args else "solutions/fleet_lanes.txt")
@@ -76,6 +106,8 @@ def main(argv: list[str] | None = None) -> int:
         everyone.update(totals)
     columns = [*per_picker.values(), everyone]
     print(f"score {score}; orders per picker {[c['orders'] for c in per_picker.values()]}")
+    follows, swaps = passes(args[0] if args else "solutions/fleet_lanes.txt")
+    print(f"robots following into a cell just left: {follows}; head-on swaps (a validator gap): {swaps}")
     print(
         f"{'timesteps per order':28}"
         + "".join(f"{'lane ' + str(r + 1):>9}" for r in per_picker)

@@ -307,11 +307,25 @@ While brainstorming narrower lanes, sinback proposed crunching the order list to
 
 So we didn't pursue it. The row lean worked for a different reason: it reduced switching between a lane's two rows, which is a cost that a one-cell-wide lane doesn't have at all.
 
+### Changing our minds about swaps
+
+From the start (milestone 2) we had refused to use the referee's validator gaps, "in the spirit of the instructions' closing line: Play fair." One of the gaps is the head-on swap: two robots trading cells, passing through each other. Our planner made swaps impossible by only letting a robot enter a cell that was empty both before and after its move.
+
+While working on one-cell-wide lanes, sinback reversed that for swaps. The reasoning, in sinback's words: the ban came "from an earlier design phase because it felt right", it isn't clear whether the referee's behaviour is a bug or intended, and the goal now is leaderboard position. The other two gaps stay off limits. In exchange for using the leniency, we keep a record: `SUBMISSIONS.md` lists every uploaded file with its count of head-on swaps, and sinback will tell Tutor Intelligence which submissions used them.
+
+What changed in the code:
+
+- The planner has a switch, `Tuning.swaps`, off by default. With it on, a robot's body may enter a cell another robot's body leaves in the same timestep.
+- `fleet.measure` counts, from the solution file alone, both follows (a robot stepping into a cell another is leaving for elsewhere, which the rules allow) and head-on swaps (the gap).
+- The simulator stays strict by default but takes `allow_swaps`, so it can still cross-check a solution that swaps. A swap involving a pallet is still an error.
+
+Two things we learned doing it. First, we had described our own planner wrongly: it never forbade following, only head-on swaps. The counter found 145 follows in a solution we had believed contained none. They arise when a robot that plans later steps out of a cell just before an earlier-planned robot arrives, and they are legal. Second, swaps buy nothing in the current design (37,784 with them and 37,755 without, over four seeds), because no two robots ever need to pass in a one-cell space. They are an enabler for narrow lanes, where a second robot in a lane has no other way past.
+
 ### Ideas we set aside, and why
 
 - **Deep learning.** The problem is small, fully known and deterministic, with an exact simulator. A learned policy would spend enormous compute rediscovering what the layout encodes, and couldn't be checked by reading it. Search over a handful of numbers is the sane version.
 - **Brute-force submissions to the leaderboard.** We have the referee's own code locally. Trying things there is free and isn't spam.
-- **Using the referee's swap gap.** It lets two robots trade cells. It wouldn't help a robot that is too wide for a corridor, and it's the one thing the written rules forbid.
+- **Using the referee's swap gap, at first.** It wouldn't have helped a robot too wide for a corridor, which was the question then. We later allowed it for narrow lanes; see "Changing our minds about swaps".
 - **Widening the top corridors** so top-row pallets could travel three at a time. The top row serves one lane and needs the fewest refills (about 28 of 269), and the runner was no longer the bottleneck.
 - **A tanker for the busiest SKUs, a fourth pallet per refill trip, and refills planned around a fixed order sequence.** See "The tanker we didn't build": refilling is now worth 3% in total.
 - **Pickers carrying the busiest pallets with them.** It would need four copies of each such SKU, and the busiest have three.

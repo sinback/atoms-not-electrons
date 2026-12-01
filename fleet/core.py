@@ -44,12 +44,14 @@ class Fleet:
     robot_cell: list[Cell]  # where each robot rests after its committed chains
     free_at: list[int]  # the first timestep each robot has no committed action
     pallet_cell: list[Cell]  # where each pallet rests after all committed chains
-    bookings: dict[tuple[int, int, int], int] = field(default_factory=dict)  # (x, y, state) -> robot
+    # (x, y, state) -> the robot whose body is there, or ~robot for a pallet that robot drags
+    bookings: dict[tuple[int, int, int], int] = field(default_factory=dict)
     last_booking: dict[Cell, int] = field(default_factory=dict)  # cell -> latest booked state
     rests: dict[Cell, list[PalletRest]] = field(default_factory=dict)
     carrying: dict[int, list[tuple[int, Cell]]] = field(default_factory=dict)  # robot -> [(pallet, offset)]
     actions: list[tuple[int, int, str, int, int]] = field(default_factory=list)
     searches: int = 0
+    allow_swaps: bool = False  # see Chain._can_be_at
     shelf: frozenset[Cell] | None = None  # every slot, once the shelf is built (see Chain._distances)
     fields: dict[frozenset[Cell], dict[Cell, int]] = field(default_factory=dict)
 
@@ -93,7 +95,8 @@ class Chain:
         if not (0 <= x < WIDTH and 0 <= y < HEIGHT):
             return True
         f = self.fleet
-        if f.bookings.get((x, y, state), self.robot) != self.robot:
+        booked = f.bookings.get((x, y, state))
+        if booked is not None and booked != self.robot and booked != ~self.robot:
             return True
         rest = f.robot_rest.get(cell)
         if rest and rest[0] != self.robot and state >= rest[1]:
@@ -112,13 +115,20 @@ class Chain:
 
         A cell entered this timestep must also have been empty in the previous state. That
         rules out swapping places with, or tailgating, anything else that moves.
+
+        With `Fleet.allow_swaps`, the robot itself (not a pallet it drags) may enter a cell that
+        another robot's body is leaving in this same timestep. That covers following a robot,
+        which the rules allow, and trading places with one head-on, which the referee accepts
+        but PROJECT_INSTRUCTIONS.md arguably forbids (vendor/ti-testbench/README.md, gap 1).
         """
         own = self._shape(came_from)
-        for cell in self._shape(pos):
+        for i, cell in enumerate(self._shape(pos)):
             if self._blocked(cell, state):
                 return False
             if cell not in own and self._blocked(cell, state - 1):
-                return False
+                leaving = self.fleet.bookings.get((cell[0], cell[1], state - 1), -1)
+                if not (i == 0 and self.fleet.allow_swaps and leaving >= 0 and leaving != self.robot):
+                    return False
         return True
 
     def _safe_forever(self, pos: Cell, state: int) -> bool:
@@ -353,14 +363,14 @@ class Chain:
         del f.robot_rest[old]
         self._book(old, self.start)
         for _, (dx, dy) in f.carrying.get(r, ()):  # pallets that were resting, docked, beside the robot
-            self._book((old[0] + dx, old[1] + dy), self.start)
+            self._book((old[0] + dx, old[1] + dy), self.start, body=False)
         for state, pos, dragged in self.states:
             self._book(pos, state)
             for cell in dragged:
-                self._book(cell, state)
+                self._book(cell, state, body=False)
         for cell, first, last in self.paused:
             for state in range(first, last + 1):
-                self._book(cell, state)
+                self._book(cell, state, body=False)
         for pallet, docked_at in self.lifted.items():
             for pr in f.rests[f.pallet_cell[pallet]]:
                 if pr.pallet == pallet and pr.end == INF:
@@ -383,8 +393,9 @@ class Chain:
         for effect in self.on_commit:
             effect()
 
-    def _book(self, cell: Cell, state: int) -> None:
+    def _book(self, cell: Cell, state: int, body: bool = True) -> None:
+        """Record who is in `cell` in `state`: the robot's id for its body, ~id for a pallet it drags."""
         f = self.fleet
-        f.bookings[(cell[0], cell[1], state)] = self.robot
+        f.bookings[(cell[0], cell[1], state)] = self.robot if body else ~self.robot
         if f.last_booking.get(cell, -1) < state:
             f.last_booking[cell] = state

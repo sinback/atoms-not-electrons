@@ -1,0 +1,48 @@
+# Leaderboard submissions
+
+Every solution file uploaded to the leaderboard, in order, and whether it relied on anything the written rules arguably forbid. sinback uploads; nothing in this repository contacts the testbench's server.
+
+## Why this file exists
+
+The official testbench accepts three things that `PROJECT_INSTRUCTIONS.md` rule 4 ("no two entities can occupy the same cell") seems to forbid. They are documented, with tests, in [`vendor/ti-testbench/README.md`](vendor/ti-testbench/README.md), "Validator gaps". One of them is the **head-on swap**: two adjacent robots trade cells in one timestep, passing through each other.
+
+Until 2026-12-01 our solvers could not produce any of them, by construction. On that day sinback decided that later submissions may use head-on swaps: it isn't clear whether the referee's behavior is a bug or intended, and the goal is leaderboard position. The decision comes with a commitment to say so, here and to Tutor Intelligence, for every submission that does.
+
+The other two gaps (two dragged pallets landing in one cell; a robot and another robot's dragged pallet landing in one cell) are still never used.
+
+## How the counts are made
+
+```bash
+PYTHONPATH=src python3 -m fleet.measure SOLUTION_FILE
+```
+
+reads the solution file alone and prints two numbers:
+
+- **follows**: a robot steps into a cell that another robot leaves in the same timestep, going elsewhere. The rules allow this ("trains").
+- **head-on swaps**: two robots trade cells. This is the gap.
+
+## The record
+
+| # | Score | Rank reported after upload | What it was | Reproduce from | Head-on swaps |
+|---|---|---|---|---|---|
+| 1 | 172,541 | 86 | One robot, "supermarket" shelf at the top (`naive/`) | `feat/naive-solutions` | 0 (one robot moves at a time) |
+| 2 | 52,986 | 41 | Five robots, four lanes, one-pallet refill runner | commit `760c728` | 0 (the planner couldn't produce them) |
+| 3 | 45,691 | 32 | Plus the three-pallet runner and the order auction | commit `91f04bf` | 0 (same) |
+| 4 | 40,797 | 28 | Plus the row lean, cached fields and the first tuning search | commit `097ce9b` | 0 (same) |
+
+"The planner couldn't produce them": until the `swaps` switch was added, a robot could only enter a cell that was empty both before and after its move, which rules out trading places. For the 37,106 solution, the newest built that way, the counter confirms it: 145 follows, 0 head-on swaps.
+
+## Not uploaded, for reference
+
+| Score | What it was | Head-on swaps |
+|---|---|---|
+| 37,106 | Current default (`Tuning.swaps` off) | 0 |
+| 37,823 | The same with `Tuning.swaps` on, untuned | 113 |
+
+Turning swaps on doesn't help the current design (over four seeds, 37,784 with and 37,755 without): no two robots need to pass in a one-cell space. It is there for layouts with one-cell-wide lanes.
+
+## Rules for keeping this file
+
+- Add a row **before** telling sinback a file is ready to upload, with the head-on swap count from `fleet.measure`.
+- A file with one or more head-on swaps must say so in the message that hands it over, not only here.
+- Never use the other two gaps.
