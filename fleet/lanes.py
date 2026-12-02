@@ -119,6 +119,7 @@ class Tuning:
     # the second is one of its validator gaps. SUBMISSIONS.md records which uploads used it.
     swaps: bool = False
     wait_for_cell: int = 1  # times a picker waits for a robot on its next standing cell before skipping
+    haul_match: float = 0.0  # weight on slot distance when choosing pallets to ride along in setup
     haul_extra: int = 2  # setup: how many more pallets (0 to 2) a robot takes along on one haul
     self_refill: bool = True  # narrow lanes: a picker facing an empty pallet refills it itself
     burst: int = 0  # a picker books at most this many picks at once (0 = a whole stop), so others can pass
@@ -442,9 +443,15 @@ class Solver:
             self._lift(chain, first)
             hx, hy = chain.pos
             extras: list[int] = []
-            near = sorted(
-                self.jobs, key=lambda q: abs(f.pallet_cell[q][0] - hx) + abs(f.pallet_cell[q][1] - hy)
-            )
+            fx, fy = self.slot[first]
+            match = self.tuning.haul_match
+
+            def cost(q: int) -> float:
+                """How far out of the way pallet q is: to fetch it, and (weighted) to deliver it."""
+                (qx, qy), (tx, ty) = f.pallet_cell[q], self.slot[q]
+                return abs(qx - hx) + abs(qy - hy) + match * (abs(tx - fx) + abs(ty - fy))
+
+            near = sorted(self.jobs, key=cost)
             for q in near[:12]:
                 if len(extras) == self.tuning.haul_extra:
                     break
@@ -475,6 +482,8 @@ class Solver:
             sx, sy = self.slot[first]
             chain.walk_to((sx, sy + 1), stay=1, limit=12000)
             chain.leave_here(first)
+            if match:  # deliver the nearer slot first
+                extras.sort(key=lambda q: abs(self.slot[q][0] - sx) + abs(self.slot[q][1] - sy))
             for i, q in enumerate(extras):
                 tx, ty = self.slot[q]
                 dx = chain.side_of(q)[0]
