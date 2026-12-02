@@ -1,12 +1,13 @@
 """The ring solver, as far as it goes: picking on a staged worklist with endless stock."""
 
 import json
+import random
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from fleet import rings
+from fleet import checkpoint, rings
 from fleet.core import Chain, Fleet
 from warehouse import dump_worklist, load_worklist
 from warehouse.model import Worklist
@@ -231,3 +232,74 @@ def test_the_referee_loses_a_pallet_that_arrives_as_another_leaves(scene, error,
         check=False,
     )
     assert json.loads(done.stdout)["error"] == error
+
+
+# -- the checkpoint search's contract (fleet/checkpoint.py) --------------------------------
+
+
+def small(tuning, orders=30, staged=True):
+    wl = rings.staged(BIG, tuning) if staged else BIG
+    wl = Worklist(wl.robots, wl.sku_capacities, wl.pallets, wl.orders[:orders])
+    return rings.Solver(wl, tuning, rings.lay_out(BIG, tuning))
+
+
+def test_a_run_stopped_and_carried_on_is_the_same_run():
+    tuning = rings.Tuning(rings=2)
+    straight = small(tuning)
+    straight.solve()
+    stopping = small(tuning)
+    for until in (100, 250, 251, 600):
+        assert stopping.advance(until) and (stopping.now >= until or stopping.finished())
+    assert stopping.advance()
+    assert stopping.solution_text() == straight.solution_text()
+
+
+def test_a_restored_snapshot_replays_exactly_and_more_than_once():
+    tuning = rings.Tuning(rings=2)
+    solver = small(tuning)
+    assert solver.advance(300)
+    snap = solver.snapshot()
+    solver.advance()
+    first = solver.solution_text()
+    for _ in range(2):
+        solver.restore(snap)
+        assert solver.now >= 300 and not solver.finished()
+        solver.advance()
+        assert solver.solution_text() == first
+
+
+@pytest.mark.parametrize("nudge", [("nap", 2, 8), ("rank", 1), ("no_job", 2)])
+def test_a_nudge_changes_the_run_and_a_solver_built_with_it_reproduces_it(nudge, tmp_path):
+    tuning = rings.Tuning(rings=2)
+    plain = small(tuning)
+    plain.solve()
+    nudged = small(tuning)
+    nudged.advance(200)
+    at = nudged.now
+    nudged.apply(nudge)
+    nudged.advance()
+    if nudge[0] != "no_job":  # a run this short has no refill job to leave out
+        assert nudged.solution_text() != plain.solution_text()
+    replay = small(rings.Tuning(rings=2, nudges=((at, nudge),)))
+    replay.solve()
+    assert replay.solution_text() == nudged.solution_text()
+    report = referee_score(replay, tmp_path)
+    assert report["completed"] and report["score"] == replay.done_at, report
+
+
+def test_setup_only_stops_when_the_last_haul_is_planned_and_scores_when_it_ends():
+    tuning = rings.Tuning(rings=2, setup_only=True)
+    solver = small(tuning, orders=5, staged=False)
+    solver.solve()
+    assert solver.finished() and not solver.jobs
+    assert solver.fulfilled == 0
+    assert solver.score() == solver.setup_done_at > 1000
+
+
+def test_the_checkpoint_search_runs_on_a_ring_solver_and_its_plan_replays():
+    tuning = rings.Tuning(rings=2)
+    result = checkpoint.improve(small(tuning), [], seconds=6, rng=random.Random(1), every=200)
+    assert result.trials > 0
+    replay = small(rings.Tuning(rings=2, nudges=tuple(result.plan)))
+    replay.solve()
+    assert replay.solution_text() == result.solution and replay.score() == result.score
