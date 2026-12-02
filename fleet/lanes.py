@@ -31,12 +31,14 @@ re-gripped from below (see docs/design/docking-geometry.md), and pushed up into 
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import random
 import sys
 from collections import Counter
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from fleet.core import HEIGHT, INF, WIDTH, Cell, Chain, Fleet, NoPlan
 from warehouse.model import Worklist
@@ -92,6 +94,14 @@ ZONE_BOTTOM = ROW_Y[-1] + 2
 MAX_TIMESTEPS = 70_000  # a run that gets this far is going nowhere
 
 
+# The setup plan: how the pallets are hauled from the racks to the shelf. Setup is deterministic
+# and is optimised separately from the rest of the run, scored by its own length
+# (`python3 -m fleet.setup_search --out fleet/setup_plan.json` writes this file).
+# "setup" in the file is [the timestep setup ends, the sum of that over robots] and is pinned by
+# tests/test_fleet.py, so a plan that is switched off or out of date fails the tests.
+SETUP_PLAN = json.loads(Path(__file__).with_name("setup_plan.json").read_text())
+
+
 @dataclass(frozen=True)
 class Tuning:
     """Every number in the solver that was chosen rather than derived. `fleet.search` varies these.
@@ -104,7 +114,7 @@ class Tuning:
     blocked: float = 7.0  # the auction: an order's bid for a stop it would have to wait for
     drain: float = 0.84  # the auction: weight on the fraction of a pallet's stock a stop would take
     jitter: float = 0.0  # the auction: random noise added to each bid (0 = ties go to file order)
-    seed: int = 111  # for that noise
+    seed: int = 21  # for that noise
     companion_below: float = 0.44625  # a pallet joins a refill trip if below this fraction of capacity
     # The runner goes for a pallet whose stock lasts less than this fraction of the run...
     urgent: float = 0.0216
@@ -119,12 +129,17 @@ class Tuning:
     # the second is one of its validator gaps. SUBMISSIONS.md records which uploads used it.
     swaps: bool = False
     wait_for_cell: int = 1  # times a picker waits for a robot on its next standing cell before skipping
-    haul_match: float = 0.0  # weight on slot distance when choosing pallets to ride along in setup
-    # One number per pallet, added to its distance when a robot chooses what to haul next in setup
-    # (lower goes sooner). Empty means no nudging. Found by fleet.setup_search.
-    haul_keys: tuple[float, ...] = ()
-    top_first: float = 0.0  # setup: extra cost per shelf row of depth, so far rows are filled first
-    step_in: bool = False  # in setup, deliver a side pallet by stepping into the empty slot beside its own
+    # The four setup settings default to the plan in fleet/setup_plan.json (see SETUP_PLAN), so
+    # they can only change together. Pass 0, False or () to switch one off for a comparison.
+    # haul_match: weight on slot distance when choosing pallets to ride along
+    haul_match: float = SETUP_PLAN["haul_match"]
+    # haul_keys: one number per pallet, added to its distance when a robot chooses what to haul
+    # next (lower goes sooner). Empty means no nudging.
+    haul_keys: tuple[float, ...] = tuple(SETUP_PLAN["haul_keys"])
+    # top_first: extra cost per shelf row of depth, so far rows are filled first
+    top_first: float = SETUP_PLAN["top_first"]
+    # step_in: deliver a side pallet by stepping into the empty slot beside its own
+    step_in: bool = SETUP_PLAN["step_in"]
     haul_extra: int = 2  # setup: how many more pallets (0 to 2) a robot takes along on one haul
     self_refill: bool = True  # narrow lanes: a picker facing an empty pallet refills it itself
     burst: int = 0  # a picker books at most this many picks at once (0 = a whole stop), so others can pass
