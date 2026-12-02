@@ -89,8 +89,11 @@ The toy's refilling is crude, and its 14.9 robot-timesteps an order should come 
 
 ## What is not measured
 
-- **Setup.** Teeth fill like stacks, far end first. The lanes' setup is 1,794; nothing here
-  says the comb's is shorter or longer, though 22 pallets need not move at all at first.
+- **Setup.** Teeth fill like stacks, far end first, and five robots converge on a block 17
+  cells wide. The lanes' setup is 1,794. The one thing checked: matching each pallet to the
+  nearest slot for its SKU, the comb's 218 pallets travel 3,971 cells in all (18.2 each),
+  where a stand-in for the lanes (their five rows, each SKU in a random column) needs about
+  6,850 (28.5 each). Shorter hauls, then, but the ordering and crowding are not measured.
 - **The runner on the floor.** It crosses rows 27 to 29 under the comb on every trip.
 - **Even use of the B copies.** One B SKU with a column emptied early means digging it out.
 
