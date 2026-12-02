@@ -843,3 +843,5 @@ Two cells is better by 244 with a standard error of 31. Setup is slower by about
 The other way to close the gap, moving ring A east and leaving ring B alone, is the same shape one column over, so picking should not tell them apart. Its setup stalls as written, for want of three free columns where cleared pallets can wait, and we have not fixed that.
 
 The ring solver also now meets the checkpoint search's contract (`fleet/checkpoint.py`, written for the lanes): a run can be stopped and carried on, a snapshot restored and replayed exactly, and one decision made differently from a chosen timestep. `fleet/improve_rings.py` drives it, for a whole run or for setup alone.
+
+**After the checkpoint search, the same answer.** Eight minutes of search on the best seed of each: two cells went from 33,559 to **33,396** (three nudges, all "take the second-best order" late in the run), three cells from 33,855 to 33,627. The gap between them is 231, much as before. The 33,396 plan replays byte for byte and the referee accepts it. Two cells is now the default. The plan: `[[25537, ["rank", 1]], [28518, ["rank", 1]], [32059, ["rank", 3]]]`.
