@@ -1473,13 +1473,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--endless", action="store_true", help="pallets never run out (a bound)")
     ap.add_argument("--staged", action="store_true", help="start with setup already done")
     ap.add_argument("--seed", type=int, help="shuffle the order the orders are offered in")
+    ap.add_argument("--gap", type=int, choices=(2, 3), default=3, help="two rings: cells between them")
     ap.add_argument(
         "--honest",
         action="store_true",
         help="if the solver gets stuck, write the run as far as it got instead of failing",
     )
     args = ap.parse_args(argv)
-    tuning = Tuning(rings=args.rings, look=args.look, endless=args.endless, seed=args.seed)
+    tuning = Tuning(rings=args.rings, look=args.look, endless=args.endless, seed=args.seed, gap=args.gap)
     wl = load_worklist(args.worklist)
     if args.staged:
         wl = staged(wl, tuning)
@@ -1494,6 +1495,8 @@ def main(argv: list[str] | None = None) -> int:
         solver.fleet.cutoff = solver.done_at
     args.out.mkdir(parents=True, exist_ok=True)
     seeded = "" if args.seed is None else f"_seed{args.seed}"
+    if args.rings == 2:
+        seeded = f"_gap{args.gap}{seeded}"
     name = f"rings-{args.rings}{seeded}" + "".join(
         f"_{flag}" for flag in ("endless", "staged", "honest") if getattr(args, flag)
     )
