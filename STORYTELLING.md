@@ -463,6 +463,10 @@ Two changes followed, both off by default for now:
 
 The whole saving arrives: the 100th order is done 286 timesteps sooner. The lead then shrinks over the next 33,000 timesteps of picking. With 12 seeds we can't tell whether that shrinking is a real effect or the picking phase's own noise piling up; either way the setup gain itself is exact and real, and the full run is a poor instrument for measuring it.
 
+**A new move: step in beside the slot.** A side pallet used to be set down below its slot, walked round, re-docked from the south and pushed in. If the slot next to its own is still empty, the robot can instead step up into that empty slot, and the pallet on its side is then standing in its own slot: one undock and step back down. The referee accepts a full run that uses it. Without any search it takes setup from 2,076 to 1,990, and 77 of 148 riders are delivered that way. We built it before searching further, because the priority numbers are fitted to the moves the planner knows.
+
+Then the surprise: the search with the new move reached 1,920, hardly better than the 1,930 it reached without. Two routes stalling at the same place says the greedy planner itself is the limit now, not the moves or the order. The searched plan spends 9,600 robot-timesteps on 240 pallets, 40 each: robots make about 6,800 loaded moves to deliver about 7,000 cells of pallet distance, so carrying three at a time is buying almost nothing over carrying one, because the three pallets a robot gathers in one rack aisle belong in slots far apart.
+
 A floor, for scale: 6,986 cells of pallet distance at three pallets a trip, plus one dock and one undock per pallet, spread over five robots, is about 560 timesteps. It is unreachable (no empty walking, no gathering, no walking round a pallet to push it in), but it says 1,930 is far from the end.
 
 Lesson: when one part of a problem is deterministic and cheap to score, cut it out and optimise it alone. We spent days judging everything through one noisy number.
