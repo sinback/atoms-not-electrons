@@ -1,5 +1,6 @@
 """The ring solver, as far as it goes: picking on a staged worklist with endless stock."""
 
+import json
 import subprocess
 from pathlib import Path
 
@@ -35,15 +36,8 @@ def test_staged_worklist_keeps_every_pallet_and_fills_every_slot(n):
     assert all(at[cell] == s for cell, s in rings.lay_out(BIG, tuning).slot_sku.items())
 
 
-@pytest.mark.parametrize("n", [1, 2])
-def test_a_short_endless_run_passes_the_referee(n, tmp_path):
-    tuning = rings.Tuning(rings=n, endless=True)
-    wl = rings.staged(BIG, tuning)
-    wl = Worklist(wl.robots, wl.sku_capacities, wl.pallets, wl.orders[:25])
-    solver = rings.Solver(wl, tuning, rings.lay_out(BIG, tuning))
-    solver.solve()
-    assert solver.fulfilled == 25
-    (tmp_path / "wl.txt").write_text(dump_worklist(wl))
+def referee_score(solver, tmp_path):
+    (tmp_path / "wl.txt").write_text(dump_worklist(solver.referee_worklist()))
     (tmp_path / "sol.txt").write_text(solver.fleet.solution_text())
     done = subprocess.run(
         ["node", str(CLI), str(tmp_path / "sol.txt"), str(tmp_path / "wl.txt")],
@@ -51,11 +45,43 @@ def test_a_short_endless_run_passes_the_referee(n, tmp_path):
         text=True,
         check=False,
     )
-    assert f'"score": {solver.done_at}' in done.stdout, done.stdout
+    return json.loads(done.stdout)
 
 
-def test_real_stock_runs_out_without_refills():
+def some_orders(tuning, count):
+    wl = rings.staged(BIG, tuning)
+    return Worklist(wl.robots, wl.sku_capacities, wl.pallets, wl.orders[:count])
+
+
+@pytest.mark.parametrize("n", [1, 2])
+def test_a_short_endless_run_passes_the_referee(n, tmp_path):
+    tuning = rings.Tuning(rings=n, endless=True)
+    solver = rings.Solver(some_orders(tuning, 25), tuning, rings.lay_out(BIG, tuning))
+    solver.solve()
+    report = referee_score(solver, tmp_path)
+    assert report["completed"] and report["score"] == solver.done_at, report
+
+
+def test_one_ring_refills_its_outer_columns(tmp_path):
+    """Real stock in the outer columns: spares come in, empties go to the bottom row, and the
+    referee agrees with every pick. The enclosed columns are still endless (not built)."""
     tuning = rings.Tuning(rings=1)
+    solver = rings.Solver(some_orders(tuning, 200), tuning, rings.lay_out(BIG, tuning))
+    solver.solve()
+    assert solver.brought > 20 and solver.taken > 15
+    assert min(solver.stock) >= 0
+    for side, free in solver.slot_free.items():  # each side keeps its number of empty slots
+        standing_twice = sum(
+            len(ps) - 1 for ps in solver.by_ring[0].values() if solver.side.get(ps[0]) == side
+        )
+        assert len(free) + standing_twice == 2
+    report = referee_score(solver, tmp_path)
+    assert report["completed"] and report["score"] == solver.done_at, report
+
+
+def test_two_rings_with_real_stock_stop_when_a_pallet_empties():
+    """Refilling is built for one ring only so far."""
+    tuning = rings.Tuning(rings=2)
     solver = rings.Solver(rings.staged(BIG, tuning), tuning)
     with pytest.raises(RuntimeError, match="stuck"):
         solver.solve()
