@@ -11,11 +11,11 @@ import json
 import subprocess
 from pathlib import Path
 
-from fleet.lanes import ROW_Y, SHELF_X, Solver
+from fleet.lanes import ROW_Y, SETUP_PLAN, SHELF_X, Solver
 from warehouse import load_worklist
 
 REPO = Path(__file__).resolve().parent.parent
-SCORE = 36334
+SCORE = 36440
 
 
 def referee(solution: Path) -> dict:
@@ -34,6 +34,11 @@ def test_setup_moves_every_pallet_to_its_slot_without_breaking_a_rule(tmp_path: 
 
     assert not solver.jobs
     assert sorted(fleet.pallet_cell) == sorted(solver.slot.values())
+    # The default settings must be the searched setup plan, with every switch on.
+    tuning = solver.tuning
+    assert tuning.step_in and tuning.haul_match > 0 and tuning.top_first > 0
+    assert len(tuning.haul_keys) == len(solver.wl.pallets)
+    assert max(fleet.free_at) == SETUP_PLAN["setup"][0] < 1900
     in_rows = [c for c in fleet.pallet_cell if c[0] in SHELF_X]
     assert len(in_rows) == 235 and {y for _, y in in_rows} == set(ROW_Y)
 
