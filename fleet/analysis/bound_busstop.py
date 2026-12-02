@@ -1,4 +1,4 @@
-"""PYTHONPATH=src python3 -m fleet.analysis.bound_busstop
+"""PYTHONPATH=src python3 -m fleet.analysis.bound_busstop [TOLL ...]
 
 Bound for the bus-stop idea: a refill trip costs only the walk to the end of the pallets' row,
 three timesteps to dock, the journey to the bottom row and back, and three to undock. The pallets
@@ -6,15 +6,30 @@ stay in their slots (pickers' work in moving them to and from the stop is not ch
 are unavailable to pickers only while the refiller is away with them. Not a legal solution."""
 
 import statistics
+import sys
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
 
 from fleet.core import INF, WIDTH, Chain, NoPlan
-from fleet.lanes import BOTTOM, CORRIDOR, Solver, Trip, Tuning
+from fleet.lanes import BOTTOM, CORRIDOR, LANES, ROW_Y, Solver, Trip, Tuning
 from warehouse import load_worklist
 
 GHOST = {}  # robot -> (pallets, stop cell), once the pallets are "taken"
 orig_run = Solver._run
+TOLL = [
+    0
+]  # timesteps a picker stands still for each pallet, when it goes to the stop and again when it returns
+
+
+def charge(solver, pallets, now):
+    """Stand in for the carrying nobody has designed yet: the picker of the lane below each
+    pallet's row loses TOLL timesteps, once its current plan is finished."""
+    for p in pallets:
+        if p in solver.wall_side or not TOLL[0]:
+            continue
+        picker = min(ROW_Y.index(solver.slot[p][1]), len(LANES) - 1)
+        busy_until = max(now, solver.fleet.free_at[picker], solver.sleep[picker])
+        solver.sleep[picker] = busy_until + TOLL[0]
 
 
 def run_trip(self, robot, now):
@@ -43,6 +58,7 @@ def run_trip(self, robot, now):
             return False
         for p in pallets:
             self.gone_at[p] = taken_at
+        charge(self, pallets, now)
         self.trips[robot] = Trip(
             collect=[], held=list(pallets), refilled=True, number=self._number_trip(), main=first
         )
@@ -66,6 +82,7 @@ def run_trip(self, robot, now):
         self.gone_at[p] = INF
         self.starved.discard(p)
         self.refills += 1
+    charge(self, pallets, now)
     self.trips[robot] = None
     self.trip_count += 1
     del GHOST[robot]
@@ -73,10 +90,11 @@ def run_trip(self, robot, now):
 
 
 def run(job):
-    bound, seed = job
+    toll, seed = job  # toll None: the solver as it is
     GHOST.clear()
-    if bound:
+    if toll is not None:
         Solver._run = run_trip
+        TOLL[0] = toll
     s = Solver(load_worklist("worklists/BIG_ORDER.txt"), replace(Tuning(), seed=seed))
     try:
         s.solve(give_up_at=45000)
@@ -87,14 +105,12 @@ def run(job):
 
 if __name__ == "__main__":
     seeds = [166, 1, 2, 3, 4, 5]
-    for bound in (False, True):
-        with ProcessPoolExecutor(3) as pool:
-            r = list(pool.map(run, [(bound, s) for s in seeds]))
+    tolls = [None, 0, *(int(a) for a in sys.argv[1:])]
+    for toll in tolls:
+        with ProcessPoolExecutor(4) as pool:
+            r = list(pool.map(run, [(toll, s) for s in seeds]))
         ok = [x[0] for x in r if x[0]]
-        print(
-            "bus-stop bound" if bound else "as is         ",
-            r,
-            "mean",
-            round(statistics.mean(ok)) if ok else None,
-            flush=True,
-        )
+        name = "as is" if toll is None else f"bus stop, toll {toll} per pallet each way"
+        refills = round(statistics.mean(x[1] for x in r if x[0])) if ok else 0
+        mean = round(statistics.mean(ok)) if ok else None
+        print(f"{name:40s} mean {mean}  refills {refills}  failed {len(r) - len(ok)}  {ok}", flush=True)
