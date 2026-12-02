@@ -443,6 +443,7 @@ class Solver:
         self.straight_back = 0  # of `taken`: refilled pallets pushed straight back into a slot
         self.brought = self.taken = self.direct = 0  # spares brought, empties refilled, refilled in place
         self.refilling = not self.tuning.endless
+        self.refills_of = Counter()  # two rings: how often each pallet went to the bottom row
         self.orders_by_ring = [0] * len(self.by_ring)
         self.blocking: set[int] = set()  # two rings: pallets an unplannable order is short of
         self.there_and_back = 0  # two rings: pallets taken to the bottom row and straight back
@@ -1162,6 +1163,7 @@ class Solver:
                 self.stock[p] = self.cap[p]
                 self.ready_at[p] = at
                 self.blocking.discard(p)
+                self.refills_of[p] += 1
                 if q is not None:
                     self.ready_at[q] = q_back
                     self.dug += 1
