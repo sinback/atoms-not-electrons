@@ -488,6 +488,19 @@ Robots getting in each other's way is the smallest part. The rack blocks are wor
 
 So the shelf gets in its own way as it is built. The fix is an order, as the user guessed: fill the far rows first, and a loaded robot walks up through rows that are still empty. `Tuning.top_first` adds a cost per row of depth when a robot chooses what to haul. With no search, setup goes from 2,076 to 1,956, and with the step-in move from 1,990 to 1,873; detour moves fall from 1,650 to about 1,170.
 
+**The trapezoid.** The user's refinement: fill every row from its two ends inwards, with the lower rows trailing, so a doorway stays open through the middle of the whole shelf, the slots being filled are always beside it, and one trip can serve several rows. (The same conversation dropped the idea of a fourth pallet on the robot's south side: width is what the map says hurts.) We tried it two ways with the step-in move on, against 1,873 for far-rows-first alone:
+
+| Fill order | Setup ends | Loaded detour moves | Empty moves |
+|---|---|---|---|
+| Far rows first (weight 1) | 1,873 | 1,100 | 1,931 |
+| Trapezoid as a cost, mild (1, 1) | 1,988 | 1,238 | 2,159 |
+| Trapezoid as a cost, strong (4, 4) | 2,244 | 744 | 3,070 |
+| Trapezoid as a rule: only the 8 outermost empty slots of each row are open | 1,930 | | |
+
+The doorway works: the strong version cuts detours by a third. But the robots pay for it elsewhere. A robot told whose turn it is no longer takes the pallet beside it: empty walking rises by more than a thousand moves and fewer pallets ride along (100 riders, down from 138). The rule version was removed again; the cost stays as `Tuning.sides_first`, off.
+
+What this says is that the order is right but our way of imposing it is wrong. Every robot still decides for itself, one trip at a time, and we lean on it with weights. An order that keeps the shelf open *and* keeps robots fetching nearby pallets has to be planned for the whole fleet at once: decide the filling sequence first, then choose which robot fetches what so that the next pallets due are near where robots already are.
+
 A floor, for scale: 6,986 cells of pallet distance at three pallets a trip, plus one dock and one undock per pallet, spread over five robots, is about 560 timesteps. It is unreachable (no empty walking, no gathering, no walking round a pallet to push it in), but it says 1,930 is far from the end.
 
 Lesson: when one part of a problem is deterministic and cheap to score, cut it out and optimise it alone. We spent days judging everything through one noisy number.

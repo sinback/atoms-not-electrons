@@ -124,6 +124,7 @@ class Tuning:
     # (lower goes sooner). Empty means no nudging. Found by fleet.setup_search.
     haul_keys: tuple[float, ...] = ()
     step_prefer: float = 0.0  # extra cost of a rider that could not be delivered by stepping in
+    sides_first: float = 0.0  # setup: bonus per column of distance from the middle (see _fill_order)
     top_first: float = 0.0  # setup: extra cost per shelf row of depth, so far rows are filled first
     step_in: bool = False  # in setup, deliver a side pallet by stepping into the empty slot beside its own
     haul_extra: int = 2  # setup: how many more pallets (0 to 2) a robot takes along on one haul
@@ -359,6 +360,21 @@ class Solver:
     def _in_zone(self, pallet: int) -> bool:
         return pallet not in self.staged and self.wl.pallets[pallet].position.y <= ZONE_BOTTOM
 
+    def _fill_order(self, pallet: int) -> float:
+        """A cost that makes the shelf fill in an order that keeps it out of its own way.
+
+        A filled row is a wall 54 cells long, and a robot with a pallet on each side is three
+        cells wide. `top_first` fills the far rows first, so loaded robots walk up through
+        rows that are still empty. `sides_first` fills every row from its two ends inwards,
+        which leaves a doorway through the middle of all the rows; with both, the doorway is
+        wider at the bottom (a trapezoid). Measured: `top_first` alone shortens setup;
+        `sides_first` does cut detours but robots then walk further empty to fetch the
+        pallets whose turn it is, and setup comes out longer.
+        """
+        x, y = self.slot[pallet]
+        middle = (SHELF_X[0] + SHELF_X[-1]) / 2
+        return self.tuning.top_first * y - self.tuning.sides_first * abs(x - middle)
+
     def _haul(self, robot: int, now: int) -> bool:
         f = self.fleet
         rx, ry = f.robot_cell[robot]
@@ -368,13 +384,12 @@ class Solver:
             return any(pr.end == INF for pr in f.rests.get(cell, ()))
 
         keys = self.tuning.haul_keys
-        top_first = self.tuning.top_first
 
         def distance(p: int) -> float:
             x, y = f.pallet_cell[p]
             # top_first: fill the far rows first, so a loaded robot walks up through rows
             # that are still empty instead of round the ends of rows that are already walls.
-            return abs(x - rx) + abs(y - ry) + (keys[p] if keys else 0.0) + top_first * self.slot[p][1]
+            return abs(x - rx) + abs(y - ry) + (keys[p] if keys else 0.0) + self._fill_order(p)
 
         tried = 0
         for pallet in sorted(self.jobs, key=lambda p: (not self._in_zone(p), distance(p))):
@@ -465,7 +480,7 @@ class Solver:
                 # robot's side of its own is already filled, it can't be delivered by stepping in.
                 if self.tuning.step_in and resting((tx + self._aisle(q), ty)):
                     nudge += self.tuning.step_prefer
-                nudge += self.tuning.top_first * ty
+                nudge += self._fill_order(q)
                 return abs(qx - hx) + abs(qy - hy) + match * (abs(tx - fx) + abs(ty - fy)) + nudge
 
             near = sorted(self.jobs, key=cost)
