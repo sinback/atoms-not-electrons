@@ -467,6 +467,19 @@ The whole saving arrives: the 100th order is done 286 timesteps sooner. The lead
 
 Then the surprise: the search with the new move reached 1,920, hardly better than the 1,930 it reached without. Two routes stalling at the same place says the greedy planner itself is the limit now, not the moves or the order. The searched plan spends 9,600 robot-timesteps on 240 pallets, 40 each: robots make about 6,800 loaded moves to deliver about 7,000 cells of pallet distance, so carrying three at a time is buying almost nothing over carrying one, because the three pallets a robot gathers in one rack aisle belong in slots far apart.
 
+**The fleet dance, and a toy to test it.** The user proposed dropping the idea of trips altogether: pallets ride whichever robot is heading their way and get off when it stops heading their way, so the fleet sorts as it goes ("one fleet, one dance"). That gives a natural score, cells of pallet progress per robot-timestep: 3.0 if every robot always carried three pallets straight towards their slots, 0.73 for our best real plan. Before building it we wrote a frictionless toy (`fleet/analysis/dance_toy.py`: the real map, pallets and slots, but nothing blocks anything) and ran both styles in it. Trips with riders chosen by slot end at 1,116 (rate 1.25). The first dance rule we wrote ends at 1,168 at best. Its eager setting carries three pallets half the time and walks empty only 9% of the time, and is still slower: being full is not the same as making progress, and a pallet put down in the open has to be fetched by a robot walking empty.
+
+**What the friction is made of.** The toy's trips end at 1,116 and the real planner's at 2,076, so almost half of real setup is friction. We took it apart by switching frictions off in the real planner:
+
+| Setup planned with | Ends at | Saved |
+|---|---|---|
+| Everything real | 2,076 | |
+| Robots can't block each other | 1,928 | 148 |
+| Pallets don't block walking either | 1,583 | 345 |
+| The toy (no grip sides, no staging, no order in which racks must empty) | 1,116 | 467 |
+
+Robots getting in each other's way is the smallest part. The rack blocks are worth more than twice as much, and all of it is loaded walking: a robot with a pallet on each side is three cells wide and cannot go where an empty robot can (empty robots lose nothing to detours). The largest part is handling and ordering: 490 docks and 490 undocks where 240 of each would do, the 15 pallets staged and hauled twice, and trips that are longer than the toy's because pallets must leave in a workable order.
+
 A floor, for scale: 6,986 cells of pallet distance at three pallets a trip, plus one dock and one undock per pallet, spread over five robots, is about 560 timesteps. It is unreachable (no empty walking, no gathering, no walking round a pallet to push it in), but it says 1,930 is far from the end.
 
 Lesson: when one part of a problem is deterministic and cheap to score, cut it out and optimise it alone. We spent days judging everything through one noisy number.
