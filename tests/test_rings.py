@@ -18,18 +18,25 @@ CLI = Path("vendor/ti-testbench/cli.mjs")
 @pytest.mark.parametrize("n", [1, 2])
 def test_layout_gives_every_ring_what_it_can(n):
     lay = rings.lay_out(BIG, rings.Tuning(rings=n))
-    # One ring: every SKU once, and the doubled SKUs twice. Two rings: a whole ring each.
-    assert len(lay.slot_sku) == (100 + rings.Tuning().doubles if n == 1 else 200)
+    # One ring: every SKU once, and the doubled SKUs twice. Two rings: 99 slots each (the top
+    # slot of each outer column that faces the gap stays empty) and four at the top of the gap.
+    assert len(lay.slot_sku) == (100 + rings.Tuning().doubles if n == 1 else 99 + 99 + 4)
     assert len(lay.doubles) == (rings.Tuning().doubles if n == 1 else 0)
     singles = {s for s in range(BIG.num_skus) if len(BIG.pallets_by_sku[s]) == 1}
+    assert set(lay.shared.values()) <= singles and len(lay.shared) == (0 if n == 1 else 4)
     for ring in range(n):
-        skus = {s for cell, s in lay.slot_sku.items() if lay.ring_of[cell] == ring}
-        # Ring A has everything; ring B everything that has a second pallet.
-        assert skus == set(range(BIG.num_skus)) - (singles if ring == 1 else set())
+        skus = {s for cell, s in lay.slot_sku.items() if lay.ring_of[cell] in (ring, -1)}
+        # Ring A reaches everything; ring B everything but the one single that stands in ring A.
+        missing = singles - set(lay.shared.values()) if ring == 1 else set()
+        assert skus == set(range(BIG.num_skus)) - missing
     for cell in lay.slot_sku:
         stand = lay.stand[cell]
-        assert abs(stand[0] - cell[0]) == 1 and stand[1] == cell[1]
         assert stand not in lay.slot_sku
+        if cell in lay.shared:  # picked from the row above the rings, from directly above or below
+            assert stand == (cell[0], 1)
+        else:
+            assert abs(stand[0] - cell[0]) == 1 and stand[1] == cell[1]
+    assert not set(lay.pockets) & set(lay.slot_sku)
     standing = {}
     for s in lay.slot_sku.values():
         standing[s] = standing.get(s, 0) + 1
@@ -118,11 +125,20 @@ def test_two_rings_refill_there_and_back(tmp_path):
     including some from the enclosed columns, and the referee agrees with all of it."""
     tuning = rings.Tuning(rings=2)
     lay = rings.lay_out(BIG, tuning)
-    caps = tuple(min(c, 60) for c in BIG.sku_capacities)
+    # Small capacities, and smaller still for the enclosed SKUs, so that a short run has to
+    # refill from both kinds of column.
+    enclosed = {
+        s
+        for c, s in lay.slot_sku.items()
+        if c not in lay.open_side and c not in lay.shared and c[1] > rings.TOP + 4
+    }
+    caps = tuple(min(c, 15 if s in enclosed else 60) for s, c in enumerate(BIG.sku_capacities))
     wl = rings.staged(BIG, tuning)
     wl = Worklist(wl.robots, caps, wl.pallets, wl.orders[:150])
     solver = rings.Solver(wl, tuning, lay)
     solver.solve()
+    # (This test once caught two robots planning to move the same pallet: one to refill it,
+    # one to set it aside while it reached the enclosed pallet behind.)
     assert solver.there_and_back > 20 and solver.dug > 0 and solver.mid_lap > 10
     assert min(solver.stock) >= 0
     report = referee_score(solver, tmp_path)
