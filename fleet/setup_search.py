@@ -27,7 +27,13 @@ from fleet.lanes import Solver, Tuning
 from warehouse import load_worklist
 
 WORKLIST = "worklists/BIG_ORDER.txt"
-SAVED = ("haul_match", "step_in", "step_prefer", "haul_keys")  # the settings a setup plan consists of
+SAVED = (
+    "haul_match",
+    "step_in",
+    "step_prefer",
+    "top_first",
+    "haul_keys",
+)  # the settings a setup plan consists of
 
 
 def setup_length(tuning: Tuning) -> tuple[int, int] | None:
@@ -49,6 +55,8 @@ def mutate(tuning: Tuning, pallets: int, rng: random.Random) -> Tuning:
         changes["haul_match"] = max(0.0, round(tuning.haul_match + rng.choice([-0.25, 0.25, 0.5]), 2))
     if rng.random() < 0.1:
         changes["step_prefer"] = max(0.0, tuning.step_prefer + rng.choice([-2.0, -1.0, 1.0, 2.0]))
+    if rng.random() < 0.1:
+        changes["top_first"] = max(0.0, round(tuning.top_first + rng.choice([-0.5, -0.25, 0.25, 0.5]), 2))
     return replace(tuning, **changes)
 
 
@@ -62,10 +70,11 @@ def main(argv: list[str] | None = None) -> int:
 
     rng = random.Random(args.seed or time.time_ns())
     pallets = len(load_worklist(WORKLIST).pallets)
-    best = replace(Tuning(), haul_match=1.0, step_in=True, step_prefer=4.0)
+    best = replace(Tuning(), haul_match=1.0, step_in=True, top_first=1.0)
     if args.out.exists():  # resume
         saved = json.loads(args.out.read_text())
-        best = replace(best, **{name: saved[name] for name in SAVED}, haul_keys=tuple(saved["haul_keys"]))
+        best = replace(best, **{name: saved[name] for name in SAVED if name in saved})
+        best = replace(best, haul_keys=tuple(saved["haul_keys"]))
     best_score = setup_length(best)
     print(f"start: setup ends at {best_score[0]} (sum over robots {best_score[1]})", flush=True)
     deadline = time.time() + 60 * args.minutes
