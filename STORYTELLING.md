@@ -824,3 +824,22 @@ A robot in a ring corridor has a column of slots on each side of it. So it can d
 This is the kind of thing sinback meant by tuning the layout for picking first and letting setup use whatever freedom is left: the column choice costs picking nothing.
 
 The whole run from the real worklist is **34,189**, referee-checked, no head-on swaps. That is one run. On 32 seeds with setup already done, the solver's scores have a standard deviation of about 140, so differences under a hundred or so mean nothing from single runs. The same 32 seeds put the singles at the top of the gap 61 ahead of all singles in ring A, with a standard error of 35: weak evidence of a small gain, not the "balanced the rings" result this entry first suggested.
+
+### The rings one column closer (mean 33,856 over 24 seeds)
+
+sinback asked why nothing stood on the middle column of the gap between the rings, and proposed making the gap two cells wide instead of three. There was no good reason for three. It had been chosen so that a robot in the middle could carry a pallet from each ring at once, which was never built, and so that the two sides could be served independently, which they rarely need to be.
+
+With two cells, each ring's outer column is still served from the gap; the two sides use the same two columns in turn, and the bookings already stop two robots being in there at once (the second simply doesn't plan that job on that lap, so no new rule was needed). What it costs is places for the single-pallet SKUs: each of the gap's two columns is one single's way down to the bottom row, so two stand there, not four, and three go back to ring A.
+
+Judged the way we now judge everything, on the same 24 seeds, whole runs from the real worklist:
+
+| Gap | Mean | Standard deviation | Best |
+|---|---|---|---|
+| Three cells | 34,100 | 108 | 33,855 |
+| Two cells | 33,856 | 150 | 33,559 |
+
+Two cells is better by 244 with a standard error of 31. Setup is slower by about 170 on the one run we looked at (the gap can no longer hold the pallets cleared from under the rings, so they wait east of ring B), and the rings are less evenly loaded (601 orders to 399 on that run), and it still wins: every lap that changes ring, and every haul to ring B, is a column shorter.
+
+The other way to close the gap, moving ring A east and leaving ring B alone, is the same shape one column over, so picking should not tell them apart. Its setup stalls as written, for want of three free columns where cleared pallets can wait, and we have not fixed that.
+
+The ring solver also now meets the checkpoint search's contract (`fleet/checkpoint.py`, written for the lanes): a run can be stopped and carried on, a snapshot restored and replayed exactly, and one decision made differently from a chosen timestep. `fleet/improve_rings.py` drives it, for a whole run or for setup alone.
