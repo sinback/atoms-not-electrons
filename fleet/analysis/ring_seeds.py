@@ -51,7 +51,9 @@ def main() -> None:
         done = [v for v in mine.values() if v is not None]
         line = f"{setting}: {len(done)} of {args.seeds} finished"
         if len(done) > 1:
-            line += f", mean {statistics.mean(done):.0f}, sd {statistics.stdev(done):.0f}, best {min(done)}"
+            best = min((v, k) for k, v in mine.items() if v is not None)
+            line += f", mean {statistics.mean(done):.0f}, sd {statistics.stdev(done):.0f}"
+            line += f", best {best[0]} (seed {best[1]})"
         if setting != args.settings[0]:
             pairs = [mine[k] - base[k] for k in mine if mine[k] is not None and base[k] is not None]
             if len(pairs) > 1:
