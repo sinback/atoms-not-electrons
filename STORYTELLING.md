@@ -437,6 +437,36 @@ Since two pickers in a lane collide over the busiest pallets, one idea was a sec
 
 The first three rows are not distinguishable from no change, and they don't even move in one direction. Only removing every standing-cell conflict in the warehouse shows a clear gain, about 1.2%, and no layout can do that. A second copy would cover a handful of SKUs at best and costs a pallet the other lanes need, so we did not build it.
 
+### Setup as its own problem (2,218 down to 1,930, not yet the default)
+
+The user's observation: the whole problem has one best answer that is hopeless to find, but setup feels far less bad. It is. Every pallet's start and slot is known at timestep 0, nothing in it depends on the orders, and the seed never touches it (seeds 1, 2 and 300 all end setup at 2,218). A setup-only run takes one second and returns one exact number. So setup should be optimised directly, not judged through full runs that wobble by 250 timesteps.
+
+What we measured first, each before building anything:
+
+- **Moving SKUs between columns to shorten hauls: not worth it.** Total haul distance is 6,725 cells. Letting every SKU sit up to 5 places from its demand rank saves 378 cells (at most about 76 timesteps of score); ignoring demand altogether saves 1,631 (at most about 326) and would undo the picking layout. Dealing a SKU's copies among its rows differently saves nothing: today's rule is already the shortest.
+- **Robots already take the nearest pallet**, so the empty walk to the first pallet (16% of setup) had no cheap fix.
+- **Where the time goes:** 67% of setup is moving with pallets, and three-pallet trips are 76% of all setup time. Half of each such trip (61 of about 122 timesteps) is delivery, and delivery grows with how far apart the three slots are: 26 timesteps when they lie within 10 cells, 68 when 25 to 45 apart. The pallets that ride along were chosen only by how near they stand in the racks.
+
+Two changes followed, both off by default for now:
+
+1. **Choose riders by slot too** (`Tuning.haul_match`): weigh the distance from a rider's slot to the first pallet's slot, and deliver the nearer slot first. Setup ends at 2,076 at weight 1. Over 48 seeds the full score falls by 144 (standard error 40).
+2. **Search the plan** (`python3 -m fleet.setup_search`): every pallet gets a number added to its distance whenever a robot chooses what to haul, and a hill climb changes a few numbers at a time, scored by setup length alone. All the booking machinery is reused, so every plan it scores is legal. Eight minutes on four cores: 2,076 to 1,930.
+
+**Does a shorter setup stay ahead?** Over 16 seeds the 288-timestep shorter setup lowered the full score by only 139 (standard error 76), which looked like a leak. So we timed when the Nth order is fulfilled, old setup against new, over 12 seeds:
+
+| Order | Old setup | Searched setup | Lead |
+|---|---|---|---|
+| 10th | 2,448 | 2,169 | 279 |
+| 100th | 4,512 | 4,226 | 286 |
+| 500th | 15,985 | 15,773 | 212 |
+| 1,000th | 37,007 | 36,858 | 149 |
+
+The whole saving arrives: the 100th order is done 286 timesteps sooner. The lead then shrinks over the next 33,000 timesteps of picking. With 12 seeds we can't tell whether that shrinking is a real effect or the picking phase's own noise piling up; either way the setup gain itself is exact and real, and the full run is a poor instrument for measuring it.
+
+A floor, for scale: 6,986 cells of pallet distance at three pallets a trip, plus one dock and one undock per pallet, spread over five robots, is about 560 timesteps. It is unreachable (no empty walking, no gathering, no walking round a pallet to push it in), but it says 1,930 is far from the end.
+
+Lesson: when one part of a problem is deterministic and cheap to score, cut it out and optimise it alone. We spent days judging everything through one noisy number.
+
 ### Checked against numbers we already had: placing SKUs that go together
 
 While brainstorming narrower lanes, sinback proposed crunching the order list to place SKUs that are ordered together next to each other, so that a robot could grab both from one spot. Two parts of that needed correcting, and one part was already measured.
