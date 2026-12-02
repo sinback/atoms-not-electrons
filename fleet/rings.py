@@ -62,6 +62,7 @@ class Tuning:
     endless: bool = False  # pallets never run out: for bounds only
     nap: int = 2  # timesteps a robot that couldn't plan waits before trying again
     lead: int = 90  # bring a spare when the standing stock would last about this many timesteps
+    due: float = 1.5  # a refilled pallet goes straight back if stock is under this many times `lead`'s worth
     dregs: int = 2  # a pallet holding fewer than this, with a fuller one standing, is taken away
     inner_endless: bool = True  # NOT YET BUILT: pallets in the enclosed columns never run out
 
@@ -163,7 +164,13 @@ def lay_out(wl: Worklist, tuning: Tuning) -> Layout:
             if side == 1:
                 further = [(xs + 3, y) for y in (*range(BOTTOM + 3, 39), *range(BOTTOM - 1, TOP - 1, -1))]
             else:
-                further = [(xs - 6, y) for y in (*range(38, 32, -1), *range(6, 1, -1))]
+                # West, the last rack stands three cells out. Its column and the one three
+                # further are used in the rows the rack leaves open, except two rows left
+                # clear so that setup can still drive in from the west.
+                low, top = range(38, 32, -1), range(6, 1, -1)
+                further = [(xs - 3, y) for y in low] + [(xs - 6, y) for y in low]
+                further += [(xs - 3, y) for y in (22, 21, 18, 17)]
+                further += [(x, y) for x in (xs - 3, xs - 6) for y in top]
             out.lots[side] = under_ring + further
             for cell in (*out.spare_slots[side], *out.lots[side]):
                 out.push_from[cell] = (cell[0] + side, cell[1])
@@ -287,6 +294,7 @@ class Solver:
         self.fulfilled = 0
         self.done_at = 0
         self.now = 0
+        self.straight_back = 0  # of `taken`: refilled pallets pushed straight back into a slot
         self.brought = self.taken = self.direct = 0  # spares brought, empties refilled, refilled in place
         self.refilling = not self.tuning.endless and self.tuning.rings == 1
         if not self.jobs:
@@ -427,7 +435,10 @@ class Solver:
             return self.fleet.robot_cell[robot][1] != 0 and self._step_aside(robot, now, self.lay.pockets)
         _, chain, stops, order, ring = best
         picked_at = {cell: t for t, kind, cell in chain.acts if kind == "pick"}  # the last pick of each
-        chain.commit()
+        try:
+            chain.commit()
+        except NoPlan:
+            return False
         self.waiting.remove(order)
         for _, cell, n, p in stops:
             self.stock[p] -= n
@@ -485,9 +496,9 @@ class Solver:
                 chain.dock(p)
                 chain.walk_to(self._beside(slot))
                 chain.leave_here(p)
+                chain.commit()
             except NoPlan:
                 continue
-            chain.commit()
             self.parked[s].remove(p)
             self.lot_free[side].append(lot_cell)
             self.lot_free[side].sort(key=self.lay.lots[side].index)
@@ -517,33 +528,44 @@ class Solver:
             self.retiring.add(min(doubled, key=lambda p: self.stock[p]))
 
     def _take(self, now: int) -> bool:
-        """Pull out a pallet nobody picks from any more, refill it, and park it as a spare."""
+        """Pull out a pallet nobody picks from any more and refill it on the bottom row. If its
+        SKU is due another pallet by then, push it straight back into the lowest empty slot;
+        otherwise park it as a spare."""
         for p in sorted(self.retiring, key=lambda p: self.last_pick[p]):
-            side = self.side[p]
-            if not self.lot_free[side]:
+            side, slot, s = self.side[p], self.place[p], self.sku[p]
+            have = self._have(s)
+            back = have < self.tuning.due * self._low(s) and self.left[s] > have
+            if back:
+                goal = max([slot, *self.slot_free[side]], key=lambda c: c[1])
+            elif self.lot_free[side]:
+                goal = self.lot_free[side][0]
+            else:
                 continue
-            slot = self.place[p]
-            lot_cell = self.lot_free[side][0]
             chain = Chain(self.fleet, RUNNER, now)
             try:
                 chain.walk_to(self._beside(slot))
                 chain.wait_until(self.last_pick[p] + 1)
                 chain.dock(p)
                 chain.walk_to((slot[0] + 2 * side, 39))
-                chain.walk_to((lot_cell[0] + side, lot_cell[1]))
+                chain.walk_to(self.lay.push_from[goal] if not back else self._beside(goal))
                 chain.leave_here(p)
+                chain.commit()
             except NoPlan:
                 continue
-            chain.commit()
-            s = self.sku[p]
             self.retiring.remove(p)
-            self.by_ring[0][s].remove(p)
-            del self.place[p]
-            self.slot_free[side].append(slot)
-            self.lot_free[side].remove(lot_cell)
             self.stock[p] = self.cap[p]
-            self.parked[s].append(p)
+            self.slot_free[side].append(slot)
             self.taken += 1
+            if back:
+                self.slot_free[side].remove(goal)
+                self.place[p] = goal
+                self.ready_at[p] = chain.t
+                self.straight_back += 1
+            else:
+                self.by_ring[0][s].remove(p)
+                del self.place[p]
+                self.lot_free[side].remove(goal)
+                self.parked[s].append(p)
             return True
         return False
 
@@ -565,9 +587,9 @@ class Solver:
                 chain.walk_to((slot[0] + 2 * side, 39))
                 chain.walk_to(self._beside(slot))
                 chain.leave_here(p)
+                chain.commit()
             except NoPlan:
                 continue
-            chain.commit()
             self.stock[p] = self.cap[p]
             self.ready_at[p] = chain.t
             self.direct += 1
@@ -662,7 +684,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"setup: {solver.hauled} pallets hauled by timestep {solver.setup_done_at}")
     if solver.refilling:
         print(
-            f"spares brought {solver.brought}, empties refilled {solver.taken}, refilled in place "
+            f"spares brought {solver.brought}, empties refilled {solver.taken} "
+            f"({solver.straight_back} straight back in), refilled in place "
             f"{solver.direct}; enclosed pallets endless: {solver.tuning.inner_endless}"
         )
     print(
