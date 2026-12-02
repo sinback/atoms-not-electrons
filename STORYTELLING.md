@@ -796,3 +796,18 @@ Every lap starts and ends on the row above the rings, and the top of the gap is 
 It did what it was meant to and was worth less than we both guessed. The orders now split 471 to 529 between the rings where they had split 635 to 365, replacements from enclosed columns fell from 27 to 10, and robots wait less. But an order that needs a single walks a few cells along the top row to reach it, about two and a half moves an order on average, which gives most of the gain back. With setup done the run went from 31,685 to 31,591. The whole run from the real worklist is **35,505**, referee-checked.
 
 We also checked an idea before building it: the rack under ring A stands exactly on its two enclosed columns, so its 28 pallets could simply be declared ring A's. Half of them are SKUs the layout wants there anyway. The other half include the second and fifth busiest SKUs in the order, and leaving them enclosed would add about 45 of the dearest kind of refill, roughly 585 timesteps, to save about 400 of setup. sinback's rule for it: a pallet that already stands where the tuned layout wants it should stay, and a layout should never be bent to save setup.
+
+### Known gap: one slot in each ring that can never be refilled
+
+This is written down so that we can say it plainly to Tutor Intelligence. The two-ring solution completes the Big Order, and it would not complete an order list that went on for ever.
+
+- **What:** in each ring, the enclosed slot in the third row from the top, in the column nearer the gap, can't be refilled. (Cells (46, 4) and (54, 4) with the rings where they stand now.)
+- **Why:** an enclosed pallet comes out through the outer slot in its row, and the outer pallet has to be set down on the floor while that happens. Beside the gap, the only floor is the gap itself, and at the top of the gap stand the single-pallet SKUs. For that one row there is nowhere to put the outer pallet that isn't either a single's cell or in the way of the pallet coming out.
+- **Why the Big Order still completes:** each column is sorted with its calmest SKUs at the top, so those two slots hold SKUs whose pallet lasts the whole run. Nothing checks that. If the orders were different, or more numerous, the pallet would empty and every order needing that SKU from that ring would wait for ever; the other ring's pallet would cover only until it emptied too.
+- **Also given up:** the top slot of each outer column that faces the gap is left empty, because a robot can't stand beside it once a single stands there. That costs two slots and nothing else.
+- **How we found it:** a test that shrinks pallet capacities to force many refills stalled on exactly this slot. The full run had never needed it.
+- **What would close it:** set the outer pallet down below its row, and bring the enclosed pallet out and back before fetching it; or keep the gap's top row clear and stand the singles only on row 0. Neither is built.
+
+### A caution about the numbers in this milestone
+
+Several of the changes above were first reported from one run each, and some of the differences are a few hundred timesteps or less. One run proves nothing at that size: the order the orders are offered in moves a score by hundreds on its own. `fleet/analysis/ring_seeds.py` now runs any two settings on the same seeds and prints the difference with its standard error, and changes are judged by that. Where a figure above has since been checked that way, the checked figure is given alongside.
