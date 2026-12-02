@@ -23,7 +23,9 @@ def test_layout_gives_every_ring_every_sku(n):
         for stand, cell in reach.values():
             assert abs(stand[0] - cell[0]) == 1 and stand[1] == cell[1]
             assert stand not in lay.slot_sku
-    assert not set(lay.staging) & set(lay.slot_sku)
+    lots = {c for lot in lay.lots.values() for c in lot}
+    assert not lots & set(lay.slot_sku)
+    assert all(c in lay.push_from for c in (*lay.slot_sku, *lots))
 
 
 @pytest.mark.parametrize("n", [1, 2])
@@ -87,3 +89,18 @@ def test_two_rings_with_real_stock_stop_when_a_pallet_empties():
         solver.solve()
     assert 0 < solver.fulfilled < 1000
     assert min(solver.stock) >= 0
+
+
+def test_setup_from_the_real_start_passes_the_referee(tmp_path):
+    """The plain setup: every pallet `targets` names is hauled from its rack, then picking
+    starts. Checked against the real worklist, with nothing pretended."""
+    tuning = rings.Tuning(rings=1, inner_endless=False)
+    wl = Worklist(BIG.robots, BIG.sku_capacities, BIG.pallets, BIG.orders[:20])
+    solver = rings.Solver(wl, tuning, rings.lay_out(BIG, tuning))
+    assert len(solver.jobs) > 140
+    solver.solve()
+    assert not solver.jobs and solver.hauled > 140
+    moved = rings.targets(BIG, solver.lay)
+    assert all(solver.fleet.pallet_cell[p] == cell for p, cell in moved.items() if p in solver.place)
+    report = referee_score(solver, tmp_path)
+    assert report["completed"] and report["score"] == solver.done_at, report
