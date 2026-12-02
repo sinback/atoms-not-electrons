@@ -863,3 +863,20 @@ sinback's plan for the last stretch: be sure the rings are in the right place an
 - **sinback thought position and height were intertwined; we thought mostly not.** Height was so decisively worse that the cross-check we had planned was not run. That is a gap in the argument, small given a difference of 779.
 
 **Setup, searched alone.** `Tuning.setup_only` stops a run when setup is done and scores it by when the last haul ends, so a search of setup pays only for setup. Twelve minutes of checkpoint search took it from 2,548 to 2,462 and then kept nothing for two rounds running. Setup does not depend on the order the orders are offered in, so one plan serves every seed. Carried over to whole runs it is ahead by 39 with a standard error of 25 over 64 seeds: about what 86 timesteps of setup should give, and not established.
+
+### The number we stop at for now: 33,190
+
+Sixty-four seeds of the settled shape, then twenty minutes of checkpoint search, in five rounds, on the best seed with the default setup and on the best with the searched setup plan:
+
+| Start | After the search | Nudges |
+|---|---|---|
+| Seed 11, default setup: 33,366 | **33,190** | 8 |
+| Seed 17, searched setup plan: 33,442 | 33,277 | 10 |
+
+The 33,190 run replays byte for byte from its plan, both referee engines accept it, and it has no head-on swaps. Its plan is `Tuning(rings=2, seed=11, nudges=...)` with `[[26229, ["nap", 1, 13]], [29444, ["rank", 2]], [30300, ["nap", 3, 2]], [31791, ["rank", 1]], [32185, ["rank", 3]], [32429, ["rank", 1]], [32802, ["rank", 1]], [32817, ["rank", 3]]]`.
+
+Things worth noticing in that:
+
+- **Every nudge kept is in the last fifth of the run.** The search tries late moments more often, because they are cheaper, and an early change has to survive everything after it. Both searches had nearly stopped finding anything by the fourth round.
+- **The searched setup plan did not produce the best run.** It is better on average by a margin we could not establish, and the best seed without it was simply a better seed. Choosing a seed and then polishing it is worth several times what the setup plan is.
+- **Where the solver stands without any luck:** the mean of 64 seeds is 33,803, with a standard deviation of 148. The lanes, tuned for two days, ended at 35,985.

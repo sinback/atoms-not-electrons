@@ -50,6 +50,7 @@ reads the solution file alone and prints two numbers:
 
 | Score | What it was | Head-on swaps |
 |---|---|---|
+| 33,190 | Two rings, two cells apart, one column further east, seed 11, then twenty minutes of checkpoint search. Reproduce with the plan in STORYTELLING, "The number we stop at for now" | 0 (144 follows) |
 | 33,396 | Two rings of pallets side by side, two cells apart, every robot walking a ring one lap per order (`fleet/rings.py`, branch `feat/rings`): seed 3, then the checkpoint search. Reproduce: `Tuning(rings=2, seed=3, nudges=...)` with the nudges in STORYTELLING, "The rings one column closer" | 0 (178 follows) |
 | 33,559 | The same before the checkpoint search: `python3 -m fleet.rings --rings 2 --seed 3` | 0 (217 follows) |
 | 35,985 | The conclusion of the lanes design: the submission 6 run improved by checkpoint search (`fleet/checkpoint.py`), which goes back to a saved moment in the run, makes one decision differently, re-runs only the rest and keeps it if it finishes sooner. Four such decisions, all after timestep 32,000. Reproduce with `python3 -m fleet` at default settings (commit after `2c0bd5f`); the file is `solutions/lanes-2222_35985.txt` | 0 (189 follows) |
