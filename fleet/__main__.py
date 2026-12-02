@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 from fleet import lanes
@@ -27,7 +28,15 @@ def main(argv: list[str] | None = None) -> int:
         "--tuning", default="{}", help="JSON overrides for lanes.Tuning, e.g. '{\"blocked\": 8}'"
     )
     args = parser.parse_args(argv)
-    solver = lanes.solve(load_worklist(args.worklist), lanes.Tuning(**json.loads(args.tuning)))
+    tuning = lanes.Tuning(**json.loads(args.tuning))
+    if pretend := lanes.pretend(tuning):
+        print(
+            f"error: {pretend} is experiment-only (lanes.EXPERIMENT_ONLY): such a run is not a legal "
+            "solution, so no file is written. Score it with fleet.analysis.paired instead.",
+            file=sys.stderr,
+        )
+        return 2
+    solver = lanes.solve(load_worklist(args.worklist), tuning)
     if args.output is None:
         # e.g. lanes-2222_37106.txt, or lanes-1111_38294_swaps.txt if robots may trade places
         widths = "".join(map(str, lanes.WIDTHS))
