@@ -133,9 +133,26 @@ row 27       . . . . . . . . .
 | Two rings with real capacities, refills costed in time (`--stock`) | 30,465 | 61.7 | 3.5 + 21.7 refilling |
 | The same, choosing among the next 4 orders | 29,880 | 61.2 | 1.7 + 21.0 refilling |
 
-One ring alone (`--layout ring`, 100 pallets standing) is not measured: the toy plans a whole
-order at a time and can't thread five robots through a single loop (33,820, nearly all of it
-robots failing to plan). That is the toy's limit and says nothing about the layout.
+## The fewest pallets that can stand: one ring
+
+sinback asked whether fewer pallets could stand. The floor is 100: every SKU is in at least 167
+orders, so one copy of each must always be reachable, and one ring stands exactly one of each.
+An earlier run of `--layout ring` scored 33,820, but that was the toy: it gave five robots five
+resting cells, and a robot that finds no cell free for good to end its order on can't plan.
+With spare resting cells:
+
+| Run | Pallets standing | Finish | Moves per order | Idle per order |
+|---|---|---|---|---|
+| Two rings | 175 | 25,687 | 61.4 | 1.5 |
+| Two rings, choosing among the next 4 orders | 175 | 25,354 | 60.8 | 0.5 |
+| **One ring** | **100** | 27,336 | 62.9 | 8.3 |
+| **One ring, choosing among the next 4 orders** | **100** | 26,284 | 62.8 | 3.1 |
+
+One ring walks the same and waits more: five robots follow each other round one loop and
+can't pass. Which order a robot takes matters far more here than with two rings (it is worth
+1,050 against 330), so a better choice of orders should close more of the gap. A single ring
+with its service floor is 10 cells wide, which fits beside the racks on either side of the
+warehouse; two rings have to stand where a rack is now.
 
 **Refilling is this layout's open question.** Counting from the order list, with demand shared
 evenly between a SKU's standing copies, 277 pallets have to be replaced during the run: 214 in

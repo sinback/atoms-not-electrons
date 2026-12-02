@@ -290,7 +290,9 @@ class LayoutRing(LayoutAB):
             for c in self.pallet_at
             if c[0] in (self.x0 - 1, self.corridors[-1] + 1) or c[1] in (top, self.conn - 1)
         }
-        xs = range(self.x0 - 3, self.corridors[-1] + 4)
+        # Spare pockets either side: with too few, a robot can find no cell that is free
+        # for good to end its order on, and the whole fleet waits for one.
+        xs = range(self.x0 - 9, self.corridors[-1] + 10)
         self.pockets = [(x, 0) for x in xs if (x - self.x0) % 2 == 1]
         self.pockets.sort(key=lambda c: abs(c[0] - self.x0 - 1))
         self.open = {(x, y) for x in xs for y in range(1, top)}
@@ -418,7 +420,7 @@ def plan_order(table, layout, robot, start, t0, order, route, stock=None):
         pos = stand
     best = None
     near = sorted(layout.pockets, key=lambda c: abs(c[0] - layout.end_x(route)))
-    for goal in near[:4]:
+    for goal in near[:8]:
         path = table.walk(robot, pos, t, goal, 1, forever=True)
         if path is not None and (best is None or len(path) < len(best)):
             best = path
