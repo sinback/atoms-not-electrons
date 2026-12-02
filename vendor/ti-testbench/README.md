@@ -94,4 +94,6 @@ The README's rule 4 says no two entities may occupy the same cell, and "target m
 2. **Two docked pallets land in the same empty cell:** dragged pallets are checked against pallets' *current* positions, not against each other's destinations.
 3. **A robot and another robot's dragged pallet land in the same cell:** robot destinations and dragged-pallet destinations are never compared.
 
+A fourth finding is of a different kind (something the referee allows and then can't follow): see [`docs/notes/referee-loses-a-pallet.md`](../../docs/notes/referee-loses-a-pallet.md).
+
 We will report these to Tutor Intelligence with our submission, and our initial submission won't rely on them, in the spirit of the instructions' closing line: "Play fair." Our own simulator (milestone 3) is stricter: it rejects all three, and it allows trains.
