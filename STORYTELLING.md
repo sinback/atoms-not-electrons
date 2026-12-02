@@ -501,6 +501,24 @@ The doorway works: the strong version cuts detours by a third. But the robots pa
 
 What this says is that the order is right but our way of imposing it is wrong. Every robot still decides for itself, one trip at a time, and we lean on it with weights. An order that keeps the shelf open *and* keeps robots fetching nearby pallets has to be planned for the whole fleet at once: decide the filling sequence first, then choose which robot fetches what so that the next pallets due are near where robots already are.
 
+**Three in a row, and a better instrument.** Thinking about which side each pallet hangs on at a closing doorway gave a neat move: a robot steps up into an empty slot with pallets on its west and east sides (two undocks), steps back down, and the pallet on its north side is in the slot it just left (one more). Three neighbouring slots in five timesteps. We built it and it did not help, because the chance to use it comes up only 2 to 16 times in a whole setup: the three pallets must have neighbouring slots *and* each must stand on the correct side of its rack aisle. Fetching a matching rider from further away cost more than the move saved. Removed.
+
+Testing it exposed a weakness in how we had judged setup changes all day. One greedy run moves by tens of timesteps when anything at all changes, so one run per setting says little. The fix is the same idea as seeds for the full run: score each setting on the same 16 plans, each nudged by tiny random per-pallet priorities, and compare pairwise. Re-checking the day's claims this way (means over 16; standard errors 11 to 20):
+
+| Setup setting | Mean setup length | Against none |
+|---|---|---|
+| None of today's changes (jittered) | 2,413 | |
+| Riders by slot, weight 0.5 / 1 / 2 | 2,120 / 2,059 / 2,085 | -293 / -354 / -328 |
+| Weight 1 + step-in | 2,029 | -384 |
+| Weight 1 + far rows first (1) | 2,020 | -393 |
+| Weight 1 + step-in + far rows first (1) | 1,952 | -461 |
+| Weight 1 + step-in + far rows first (2) | 1,913 | -500 |
+| ... + ends inwards (0.25) | 1,985 | -428 |
+| ... + prefer riders that can step in | 1,966 | -448 |
+| ... but at most two pallets a trip | 2,004 | -409 |
+
+So choosing riders by slot is by far the largest gain, step-in and far-rows-first are each worth about 30 to 40 alone and about 100 to 150 together, and filling from the ends inwards, preferring step-in riders and smaller trips all lose. We removed the losing settings. (We also checked whether smaller trips pay late in setup, when the shelf is nearly full: no. Three-pallet trips cost 28 robot-timesteps per pallet in the first third of setup and 38 in the last, but one-pallet trips cost 46 and 65.)
+
 A floor, for scale: 6,986 cells of pallet distance at three pallets a trip, plus one dock and one undock per pallet, spread over five robots, is about 560 timesteps. It is unreachable (no empty walking, no gathering, no walking round a pallet to push it in), but it says 1,930 is far from the end.
 
 Lesson: when one part of a problem is deterministic and cheap to score, cut it out and optimise it alone. We spent days judging everything through one noisy number.
