@@ -101,3 +101,53 @@ The toy's refilling is crude, and its 14.9 robot-timesteps an order should come 
 
 27,100 to 27,350 of steady work, plus 1,500 to 3,000 for refilling, plus setup of about the
 lanes' size: **30,000 to 32,000** before any tuning search, against 36,096.
+
+## A better ceiling: two rings
+
+sinback then asked whether another layout has a lower ceiling. The comb's walk is 70 moves
+because its U is wide: every order crosses the comb at the bottom and again at the top. Shrink
+the U to two corridors three cells apart and that crossing nearly disappears.
+
+```
+x offset  -1 0 1 2 3 4 5 6 7 8 9
+row 0        f   f   f   f   f       dead-end cells to fulfill and rest in
+row 1      . . . . . . . . . . .
+rows 2-26  O v i i ^ S v i i ^ O     ring 1: down x=0, up x=3; ring 2: down x=5, up x=8
+row 27       . . . . . . . . .
+```
+
+- **One lap is one order.** A ring's two corridors see four columns of 25: all 100 SKUs.
+- **The middle column `S` is shared by both rings.** It holds the five single-pallet SKUs and
+  the 20 calmest others. So 175 pallets stand, and 65 full ones are spare.
+- **The outer columns `O` have open floor behind them,** so their pallets pull out sideways.
+  They take the 25 SKUs that run out most often, busiest lowest. The ends of the other
+  columns pull out along the column.
+
+`--layout ring2`, pallets in place and nothing running out, accepted by the referee:
+
+| Run | Finish | Moves per order | Idle per order |
+|---|---|---|---|
+| A/B comb (from above) | 27,348 | 70.1 | 1.2 |
+| **Two rings** | **25,687** | 61.4 | 1.5 |
+| Two rings, choosing among the next 4 orders | 25,354 | 60.8 | 0.5 |
+| Two rings with real capacities, refills costed in time (`--stock`) | 30,465 | 61.7 | 3.5 + 21.7 refilling |
+| The same, choosing among the next 4 orders | 29,880 | 61.2 | 1.7 + 21.0 refilling |
+
+One ring alone (`--layout ring`, 100 pallets standing) is not measured: the toy plans a whole
+order at a time and can't thread five robots through a single loop (33,820, nearly all of it
+robots failing to plan). That is the toy's limit and says nothing about the layout.
+
+**Refilling is this layout's open question.** Counting from the order list, with demand shared
+evenly between a SKU's standing copies, 277 pallets have to be replaced during the run: 214 in
+the outer columns, 50 in the inner ones and 13 in the shared one. The 65 spares cover 65 of
+those without a trip to the bottom row, leaving 212 trips, which is the Big Order's minimum.
+The toy's crude rule does far worse than that count (322 refills, 150 of them charged 60 extra
+as "dug out"), because it refills both copies of a SKU when one would do and never steers an
+order to the ring that still has stock. Exactly 50 SKUs have a whole-run demand of two pallet
+loads or less, so the inner columns could hold SKUs that mostly never need replacing; a real
+solver should place by that and steer. If that still digs too often, a two-cell service lane
+between each ring's inner columns makes them serviceable for 4 more moves an order (about 800).
+
+**Estimate for a finished two-ring solver:** about 25,500 of steady work, 1,800 to 2,800 for
+refilling, and setup that hauls 175 pallets into a block 11 cells wide: **28,000 to 30,000**
+before any tuning search.
