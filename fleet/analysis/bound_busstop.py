@@ -16,16 +16,17 @@ from warehouse import load_worklist
 
 GHOST = {}  # robot -> (pallets, stop cell), once the pallets are "taken"
 orig_run = Solver._run
-TOLL = [
-    0
-]  # timesteps a picker stands still for each pallet, when it goes to the stop and again when it returns
+# Timesteps a picker stands still for each pallet, when it goes to the stop and when it returns.
+TOLL = [0]
+# SKUs whose pallets live at the stop, so nobody carries them: they pay no toll.
+RESIDENTS: set[int] = set()
 
 
 def charge(solver, pallets, now):
     """Stand in for the carrying nobody has designed yet: the picker of the lane below each
     pallet's row loses TOLL timesteps, once its current plan is finished."""
     for p in pallets:
-        if p in solver.wall_side or not TOLL[0]:
+        if p in solver.wall_side or not TOLL[0] or solver.sku[p] in RESIDENTS:
             continue
         picker = min(ROW_Y.index(solver.slot[p][1]), len(LANES) - 1)
         busy_until = max(now, solver.fleet.free_at[picker], solver.sleep[picker])
@@ -105,7 +106,11 @@ def run(job):
 
 if __name__ == "__main__":
     seeds = [166, 1, 2, 3, 4, 5]
-    tolls = [None, 0, *(int(a) for a in sys.argv[1:])]
+    args = sys.argv[1:]
+    if "--residents" in args:  # the two most-refilled SKUs of each kind of row live at the stop
+        args.remove("--residents")
+        RESIDENTS.update({0, 1, 4, 2})
+    tolls = [int(a) for a in args] if RESIDENTS else [None, 0, *(int(a) for a in args)]
     for toll in tolls:
         with ProcessPoolExecutor(4) as pool:
             r = list(pool.map(run, [(toll, s) for s in seeds]))
