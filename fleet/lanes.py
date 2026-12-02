@@ -143,7 +143,12 @@ class Tuning:
     # beside it, so the refiller can dock both by stepping into the gap (see Solver._gap)
     # Single decisions to make differently, as (timestep, nudge) pairs in time order; see
     # Solver.apply. Found by fleet.improve, which re-runs only the tail of a run after each one.
-    nudges: tuple = ()
+    nudges: tuple = (
+        (32379, ("rank", 1)),
+        (33580, ("rank", 1)),
+        (34555, ("urgent", 1.5, 1000)),
+        (34589, ("rank", 1)),
+    )
     gap: bool = False
     gap_dock: bool = True  # for comparison: the gap layout, but pallets gripped the old way
     # step_in: deliver a side pallet by stepping into the empty slot beside its own
