@@ -150,7 +150,6 @@ class Tuning:
         (34589, ("rank", 1)),
     )
     gap: bool = False
-    gap_dock: bool = True  # for comparison: the gap layout, but pallets gripped the old way
     # step_in: deliver a side pallet by stepping into the empty slot beside its own
     step_in: bool = SETUP_PLAN["step_in"]
     haul_extra: int = 2  # setup: how many more pallets (0 to 2) a robot takes along on one haul
@@ -935,7 +934,7 @@ class Solver:
         again. The two busiest pallets of each row are placed either side of such a gap.
         Not the top row: only one pallet at a time leaves it (see `_companions`).
         """
-        if not self.tuning.gap or not self.tuning.gap_dock or pallet in self.wall_side:
+        if not self.tuning.gap or pallet in self.wall_side:
             return None
         x, y = self.slot[pallet]
         if y == ROW_Y[0]:
