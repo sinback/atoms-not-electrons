@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import random
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -64,6 +65,8 @@ class Tuning:
     endless: bool = False  # pallets never run out: for bounds only
     nap: int = 2  # timesteps a robot that couldn't plan waits before trying again
     doubles: int = 8  # one ring: how many of the busiest SKUs stand twice
+    singles_at_gap: bool = True  # two rings: four single-pallet SKUs stand where both rings pass
+    seed: int | None = None  # shuffles the order the orders are offered in: for comparing settings fairly
     patience: int = 1  # finished pallets a side may hold before one is taken away on a trip of its own
     lead: int = 150  # bring a spare when the standing stock would last about this many timesteps
     due: float = 1.5  # a refilled pallet goes straight back if stock is under this many times `lead`'s worth
@@ -148,21 +151,23 @@ def lay_out(wl: Worklist, tuning: Tuning) -> Layout:
         # The least ordered single stays in ring A.
         singles = sorted((s for s in range(n) if copies[s] == 1), key=lambda s: -wl.total_demand[s])
         top_of_gap = [(x0 + 5, TOP), (x0 + 7, TOP), (x0 + 5, 0), (x0 + 7, 0)]
-        out.shared = dict(zip(top_of_gap, singles, strict=False))
+        if tuning.singles_at_gap:
+            out.shared = dict(zip(top_of_gap, singles, strict=False))
         twos = [s for s in by_load if copies[s] > 1]
         threes = [s for s in twos if copies[s] > 2]
         # The top slot of each outer column that faces the gap is left empty: a robot can't
         # stand beside it to pull a pallet out, because a single stands there.
-        n_outer = 2 * rows - 1
+        gap = 1 if out.shared else 0
+        n_outer = 2 * rows - gap
         ring_a = [s for s in by_load if s not in out.shared.values()]
-        extra_a = threes[: 4 * rows - 1 - len(ring_a)]  # a second pallet of these in ring A
+        extra_a = threes[: 4 * rows - gap - len(ring_a)]  # a second pallet of these in ring A
         ring_a = sorted(ring_a + extra_a, key=lambda s: -load[s])
         for s in [s for s in ring_a[n_outer:] if copies[s] == 1 and load[s] > 1]:
             calm = max(k for k in range(n_outer) if copies[ring_a[k]] > 1)  # see the one-ring case
             k = ring_a.index(s)
             ring_a[calm], ring_a[k] = ring_a[k], ring_a[calm]
         ring_a[:n_outer] = sorted(ring_a[:n_outer], key=lambda s: -load[s])
-        extra = [s for s in threes if s not in extra_a][: 4 * rows - 1 - len(twos)]
+        extra = [s for s in threes if s not in extra_a][: 4 * rows - gap - len(twos)]
         b_outer = sorted(twos[: n_outer - len(extra)] + extra, key=lambda s: -load[s])
         b_inner = twos[n_outer - len(extra) :]
         columns = {
@@ -420,6 +425,8 @@ class Solver:
             for s, n in Counter(o.skus).items():
                 self.most[s] = max(self.most[s], n)
         self.waiting = list(range(len(wl.orders)))
+        if self.tuning.seed is not None:
+            random.Random(self.tuning.seed).shuffle(self.waiting)
         self.items = [tuple(Counter(o.skus).items()) for o in wl.orders]
         self.size = [len(o.skus) for o in wl.orders]
         self.sleep = [0] * len(wl.robots)
