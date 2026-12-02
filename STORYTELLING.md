@@ -142,7 +142,7 @@ Branch coverage went from 89% to 100%. We set the threshold at 95%, not 100%. It
 
 ---
 
-## Milestone 6: five robots, four lanes, and a climb from 52,986 to 36,334
+## Milestone 6: five robots, four lanes, and a climb from 52,986 to 36,096
 
 This entry covers two days of work on the multi-robot solver in `fleet/`. It is long on purpose: the reasoning changed several times, and the numbers are what changed it.
 
@@ -437,7 +437,7 @@ Since two pickers in a lane collide over the busiest pallets, one idea was a sec
 
 The first three rows are not distinguishable from no change, and they don't even move in one direction. Only removing every standing-cell conflict in the warehouse shows a clear gain, about 1.2%, and no layout can do that. A second copy would cover a handful of SKUs at best and costs a pallet the other lanes need, so we did not build it.
 
-### Setup as its own problem (2,218 down to 1,930, not yet the default)
+### Setup as its own problem (2,218 down to 1,794, and 36,096)
 
 The user's observation: the whole problem has one best answer that is hopeless to find, but setup feels far less bad. It is. Every pallet's start and slot is known at timestep 0, nothing in it depends on the orders, and the seed never touches it (seeds 1, 2 and 300 all end setup at 2,218). A setup-only run takes one second and returns one exact number. So setup should be optimised directly, not judged through full runs that wobble by 250 timesteps.
 
@@ -518,6 +518,12 @@ Testing it exposed a weakness in how we had judged setup changes all day. One gr
 | ... but at most two pallets a trip | 2,004 | -409 |
 
 So choosing riders by slot is by far the largest gain, step-in and far-rows-first are each worth about 30 to 40 alone and about 100 to 150 together, and filling from the ends inwards, preferring step-in riders and smaller trips all lose. We removed the losing settings. (We also checked whether smaller trips pay late in setup, when the shelf is nearly full: no. Three-pallet trips cost 28 robot-timesteps per pallet in the first third of setup and 38 in the last, but one-pallet trips cost 46 and 65.)
+
+**Banking it (36,096).** At the end of the day we ran the setup search for 25 minutes on the three moves that survived (3,328 plans scored): setup ends at **1,794**. Then came sinback's question: were the switches actually on? They were not. Every setup improvement of the day was still off by default, because each had been added behind a setting for comparison. The four settings now default to one file, `fleet/setup_plan.json`, so they can only change together, and the setup test fails unless all are on and setup ends at the planned timestep.
+
+On the new setup, 40 seeds average 36,712 against about 37,000 before, the 300 or so that the shorter setup predicted. The old best seed had been fitted to the old setup and scored 37,148 on the new one, so the gain only shows after re-fitting: a 28-minute tuning search (249 trials) found **36,096**, accepted by the referee, with no head-on swaps. Per order the pickers spend 154.7 timesteps, the same as at 36,533; all of the gain is setup.
+
+What the day came to, in order of size: choosing riders by slot (about 350 timesteps of setup), step-in and far-rows-first together (about 150), the setup-only search (about 120). What lost: hand-over dances in two forms, filling rows from the ends inwards, three-in-a-row drops, smaller trips, moving SKUs between columns. And one process lesson on top of the rest: a feature behind a switch is not shipped until a test says the switch is on.
 
 A floor, for scale: 6,986 cells of pallet distance at three pallets a trip, plus one dock and one undock per pallet, spread over five robots, is about 560 timesteps. It is unreachable (no empty walking, no gathering, no walking round a pallet to push it in), but it says 1,930 is far from the end.
 

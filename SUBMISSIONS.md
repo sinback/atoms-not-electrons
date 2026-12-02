@@ -43,7 +43,8 @@ reads the solution file alone and prints two numbers:
 
 | Score | What it was | Head-on swaps |
 |---|---|---|
-| 36,334 | Our best: as the 36,533 row, plus a picker waits once for a robot standing on its next standing cell instead of skipping the stop (`python3 -m fleet`, default settings, branch `feat/tuned-36533`). Same strategy tuned further, so by our policy not worth an upload on its own | 0 (173 follows) |
+| 36,096 | Our best: as the 36,334 row, with a new strategy for setup. Pallets that ride together are chosen by where their slots are, a side pallet is delivered by stepping into the empty slot beside its own, far rows are filled first, and the order of hauls was searched on setup length alone: setup ends at timestep 1,794 instead of 2,218 (`python3 -m fleet`, default settings, branch `feat/multi-haul`) | 0 (188 follows) |
+| 36,334 | As the 36,533 row, plus a picker waits once for a robot standing on its next standing cell instead of skipping the stop (`python3 -m fleet`, default settings, branch `feat/tuned-36533`). Same strategy tuned further, so by our policy not worth an upload on its own | 0 (173 follows) |
 | 36,533 | Wide lanes, the fifth robot picks when nothing needs refilling, setup hauls of up to three pallets, tuned by search (`python3 -m fleet`, default settings, branch `feat/tuned-36533`) | 0 (179 follows) |
 | 37,106 | The same before multi-pallet setup hauls | 0 |
 | 37,823 | The same with `Tuning.swaps` on, untuned | 113 |

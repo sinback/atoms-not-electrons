@@ -18,7 +18,7 @@ seriously. They trust numbers over reasoning.
 | | |
 |---|---|
 | Branch | `feat/multi-haul` and `feat/tuned-36533` point at the same commit; work on either |
-| Best score | **BANKING IN PROGRESS: see "Banking" at the end.** Before it: 36,334 |
+| Best score | **36,096**, accepted by the referee, 0 head-on swaps (see "Banking" at the end) |
 | Run the solver | `PYTHONPATH=src python3 -m fleet` (about a minute; writes `solutions/lanes-2222_<score>.txt`) |
 | Check with the referee | `node vendor/ti-testbench/cli.mjs solutions/<file>` |
 | Checks before pushing | `ruff check . && ruff format --check .`, `python3 -m pytest --cov`, `vulture` |
@@ -156,5 +156,21 @@ at the top of this list.
 
 ## Banking
 
-To be filled in when the run finishes on 2 December: the settings switched on, the new
-default score, the referee's verdict, the swap count, and the file name.
+Done on 2 December.
+
+- **Setup plan on by default.** `fleet/setup_plan.json` holds the rider-matching weight
+  (0.75), step-in (on), far-rows-first (2.0) and 240 per-pallet priorities. `Tuning`'s
+  defaults read from it, and `tests/test_fleet.py` fails unless all are on and setup ends
+  at timestep 1,794 (it was 2,218).
+- **Default score 36,096** (`python3 -m fleet` writes `solutions/lanes-2222_36096.txt`;
+  `solutions/` is not committed, so regenerate it). The referee's code accepts it. 0
+  head-on swaps, 188 follows.
+- **Mean over 40 seeds on the new setup: 36,712**, against about 37,000 before.
+- The tuning search that found it ran 28 minutes (249 trials) from the new setup and
+  changed only the seed (166), `enough` (0.952) and `nap` (4).
+- Per order the pickers still spend 154.7 timesteps: pick 65.8, along the lane 55.9
+  (backtracking 2.9), row switch 14.1, corridor 14.7, idle 3.3. Note the corridor column:
+  6.7 for lane 1 up to 23.6 for lane 4, simply because lower lanes are further from the
+  top row where orders are fulfilled.
+- sinback may decide on 3 December that the assignment is done rather than work on
+  order-of-orders. Ask before starting.

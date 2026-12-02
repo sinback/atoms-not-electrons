@@ -114,16 +114,16 @@ class Tuning:
     blocked: float = 7.0  # the auction: an order's bid for a stop it would have to wait for
     drain: float = 0.84  # the auction: weight on the fraction of a pallet's stock a stop would take
     jitter: float = 0.0  # the auction: random noise added to each bid (0 = ties go to file order)
-    seed: int = 21  # for that noise
+    seed: int = 166  # for that noise
     companion_below: float = 0.44625  # a pallet joins a refill trip if below this fraction of capacity
     # The runner goes for a pallet whose stock lasts less than this fraction of the run...
     urgent: float = 0.0216
-    enough: float = 0.68  # ...unless it holds this fraction of what the rest of the run needs from it
+    enough: float = 0.952  # ...unless it holds this fraction of what the rest of the run needs from it
     lean_left: float = 1.5  # three-pallet rows put their busiest SKU this many columns from the left end
     lean_right: float = 1.5  # two-pallet rows, from the right end
     collect_tries: int = 13  # the runner gives up collecting a blocked pallet after this many tries
     put_back_tries: int = 7  # the runner backs off after this many failed tries to put a pallet back
-    nap: int = 3  # timesteps a robot waits before trying again when it can't plan anything
+    nap: int = 4  # timesteps a robot waits before trying again when it can't plan anything
     start_sides: str = "LRLL"  # which end each picker enters its lane from
     # Robots may follow one another closely and trade places head-on. The referee accepts both;
     # the second is one of its validator gaps. SUBMISSIONS.md records which uploads used it.
