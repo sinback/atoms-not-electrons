@@ -89,7 +89,8 @@ class Layout:
     # slot or lot cell -> where a robot stands to put a pallet in
     push_from: dict[Cell, Cell] = field(default_factory=dict)
     bottom: int = TOP + ROWS  # the row robots cross under the columns
-    ring_of: dict[Cell, int] = field(default_factory=dict)  # slot -> which ring it belongs to
+    ring_of: dict[Cell, int] = field(default_factory=dict)  # slot -> which ring it belongs to (-1: both)
+    shared: dict[Cell, int] = field(default_factory=dict)  # two rings: slots at the top of the gap
     footprint: tuple[int, int, int] | None = None  # (west x, east x, lowest row) the rings need clear
     dump: list[Cell] = field(default_factory=list)  # where pallets in the way and not wanted are put
     doubles: set[int] = field(default_factory=set)  # SKUs that stand twice (one ring)
@@ -140,23 +141,37 @@ def lay_out(wl: Worklist, tuning: Tuning) -> Layout:
         x0 = 44 if tuning.x0 is None else tuning.x0
         rows = ROWS
         by_load = sorted(range(n), key=lambda s: -load[s])
-        ring_a = list(by_load)
-        for s in [s for s in ring_a[2 * rows :] if copies[s] == 1 and load[s] > 1]:
-            calm = max(k for k in range(2 * rows) if copies[ring_a[k]] > 1)  # see the one-ring case
+        # Four of the five single-pallet SKUs stand at the top of the gap, where robots of
+        # both rings pass on the row above: two in the gap's outer cells and two on row 0
+        # over them. The gap's middle column stays clear, as their way down to the bottom
+        # row. With all five in ring A, three orders in four could only be picked there.
+        # The least ordered single stays in ring A.
+        singles = sorted((s for s in range(n) if copies[s] == 1), key=lambda s: -wl.total_demand[s])
+        top_of_gap = [(x0 + 5, TOP), (x0 + 7, TOP), (x0 + 5, 0), (x0 + 7, 0)]
+        out.shared = dict(zip(top_of_gap, singles, strict=False))
+        twos = [s for s in by_load if copies[s] > 1]
+        threes = [s for s in twos if copies[s] > 2]
+        # The top slot of each outer column that faces the gap is left empty: a robot can't
+        # stand beside it to pull a pallet out, because a single stands there.
+        n_outer = 2 * rows - 1
+        ring_a = [s for s in by_load if s not in out.shared.values()]
+        extra_a = threes[: 4 * rows - 1 - len(ring_a)]  # a second pallet of these in ring A
+        ring_a = sorted(ring_a + extra_a, key=lambda s: -load[s])
+        for s in [s for s in ring_a[n_outer:] if copies[s] == 1 and load[s] > 1]:
+            calm = max(k for k in range(n_outer) if copies[ring_a[k]] > 1)  # see the one-ring case
             k = ring_a.index(s)
             ring_a[calm], ring_a[k] = ring_a[k], ring_a[calm]
-        ring_a[: 2 * rows] = sorted(ring_a[: 2 * rows], key=lambda s: -load[s])
-        twos = [s for s in by_load if copies[s] > 1]
-        extra = [s for s in twos if copies[s] > 2][: 4 * rows - len(twos)]
-        b_outer = sorted(twos[: 2 * rows - len(extra)] + extra, key=lambda s: -load[s])
-        b_inner = twos[2 * rows - len(extra) :]
+        ring_a[:n_outer] = sorted(ring_a[:n_outer], key=lambda s: -load[s])
+        extra = [s for s in threes if s not in extra_a][: 4 * rows - 1 - len(twos)]
+        b_outer = sorted(twos[: n_outer - len(extra)] + extra, key=lambda s: -load[s])
+        b_inner = twos[n_outer - len(extra) :]
         columns = {
-            -1: ring_a[0 : 2 * rows : 2],
-            4: ring_a[1 : 2 * rows : 2],
-            1: ring_a[2 * rows :: 2],
-            2: ring_a[2 * rows + 1 :: 2],
-            8: b_outer[0::2],
-            13: b_outer[1::2],
+            -1: ring_a[0:n_outer:2],
+            4: ring_a[1:n_outer:2],
+            1: ring_a[n_outer::2],
+            2: ring_a[n_outer + 1 :: 2],
+            8: b_outer[1::2],
+            13: b_outer[0::2],
             10: b_inner[0::2],
             11: b_inner[1::2],
         }
@@ -188,6 +203,14 @@ def lay_out(wl: Worklist, tuning: Tuning) -> Layout:
     for cell in out.slot_sku:  # an enclosed pallet slides in along its column, from the corridor
         side = out.open_side.get(cell)
         out.push_from[cell] = (cell[0] + side, cell[1]) if side else out.stand[cell]
+    for cell, s in out.shared.items():
+        # Picked from the row above the rings. Pushed in from below: straight up the gap for
+        # one in the gap; up the gap's middle and one step sideways for one on row 0.
+        out.slot_sku[cell] = s
+        out.ring_of[cell] = -1
+        out.stand[cell] = (cell[0], 1)
+        out.push_from[cell] = (cell[0], cell[1] + 1)
+    out.pockets = [c for c in out.pockets if c not in out.slot_sku]
     if tuning.rings == 2:
         # The rings stand where the last rack is. Its pallets that no slot wants are moved to
         # a row below the racks, each pushed east into its cell.
@@ -351,7 +374,7 @@ class Solver:
         for ring in range(len(lay.reach)):
             mine: dict[int, list[int]] = {}
             for cell, s in lay.slot_sku.items():
-                if lay.ring_of[cell] == ring:
+                if lay.ring_of[cell] in (ring, -1):
                     assert self.sku[at[cell]] == s
                     mine.setdefault(s, []).append(at[cell])
                     self.place[at[cell]] = cell
@@ -413,6 +436,7 @@ class Solver:
         self.straight_back = 0  # of `taken`: refilled pallets pushed straight back into a slot
         self.brought = self.taken = self.direct = 0  # spares brought, empties refilled, refilled in place
         self.refilling = not self.tuning.endless
+        self.orders_by_ring = [0] * len(self.by_ring)
         self.blocking: set[int] = set()  # two rings: pallets an unplannable order is short of
         self.there_and_back = 0  # two rings: pallets taken to the bottom row and straight back
         if not self.jobs:
@@ -532,7 +556,14 @@ class Solver:
                 return None
             cell = self.place[p]
             stops.append((self.lay.stand[cell], cell, n, p))
-        stops.sort(key=lambda st: st[0][1] if st[0][0] == down_x else 100 - st[0][1])
+
+        def along_the_lap(stop: tuple) -> int:
+            (x, y), cell = stop[0], stop[1]
+            if cell in self.lay.shared:  # on the row above: after ring A's lap, before ring B's
+                return 1000 + x if ring == 0 else -1000 + x
+            return y if x == down_x else 100 - y
+
+        stops.sort(key=along_the_lap)
         return stops
 
     def _lap(self, robot: int, now: int, order: int, ring: int, job: bool = False) -> tuple | None:
@@ -543,13 +574,12 @@ class Solver:
         stops = self._stops(order, ring)
         if stops is None:
             return None
-        down_x = self.lay.down[ring]
         chain = RingChain(self.fleet, robot, now)
         pending = None
         try:
             for k, (stand, cell, n, p) in enumerate(stops):
-                if job and pending is None and stand[0] != down_x:
-                    job = False
+                if job and stand[0] == self.lay.up[ring] and cell not in self.lay.shared:
+                    job = False  # the first stop on the way up: the robot is at the bottom now
                     if self._job(robot, now, host=chain):
                         if self._touched & {q for _, _, _, q in stops[k:]}:
                             chain.restore(self._snap)
@@ -614,6 +644,7 @@ class Solver:
             if p in self.place:
                 self._maybe_retire(ring, p)
         self.fulfilled += 1
+        self.orders_by_ring[ring] += 1
         self.done_at = max(self.done_at, chain.t)
         return True
 
@@ -902,6 +933,8 @@ class Solver:
             near, far, corridor = xs + side, xs + 2 * side, xs - side
             d = 1 if y > TOP + 2 else -1
             q = occupant.get((xs, y))
+            if q is not None and (self.ready_at[q] > now or q in self.retiring):
+                continue  # the outer pallet is itself away, or about to be
             chain = self._job_chain(now)
             q_back = 0
             try:
@@ -1045,7 +1078,7 @@ class Solver:
         due = []
         for r, ring in enumerate(self.by_ring):
             for s, standing in ring.items():
-                total = sum(self.stock[q] for other in self.by_ring for q in other.get(s, ()))
+                total = sum(self.stock[q] for q in {q for other in self.by_ring for q in other.get(s, ())})
                 for p in standing:
                     # Ring A is the only one with the single-pallet SKUs, so every order that
                     # needs one of those is picked there whatever the other ring holds: its
@@ -1055,14 +1088,24 @@ class Solver:
                     if wanted and self.ready_at[p] <= now:
                         due.append((p not in self.blocking, self.stock[p] / self.rate[s], p))
         occupant = {cell: p for p, cell in self.place.items()}
-        for *_, p in sorted(due)[:4]:
+        for *_, p in sorted(set(due))[:4]:
             slot = self.place[p]
             y = slot[1]
             chain = self._job_chain(now)
             q = None
             q_back = 0
             try:
-                if slot in self.lay.open_side:
+                if slot in self.lay.shared:
+                    below = self.lay.push_from[slot]
+                    middle = self.lay.down[0] + 6
+                    chain.walk_to(below)
+                    chain.wait_until(self.last_pick[p] + 1)
+                    chain.dock(p)
+                    chain.walk_to((middle if slot[1] == 0 else slot[0], 39))
+                    chain.walk_to(below)
+                    chain.leave_here(p)
+                    at = chain.t
+                elif slot in self.lay.open_side:
                     side = self.lay.open_side[slot]
                     chain.walk_to(self._beside(slot))
                     chain.wait_until(self.last_pick[p] + 1)
@@ -1077,11 +1120,19 @@ class Solver:
                     xs = slot[0] + 2 * side
                     near, far = xs + side, xs + 2 * side
                     q = occupant.get((xs, y))
+                    if q is not None and self.ready_at[q] > now:
+                        raise NoPlan("the outer pallet is itself away, or about to be")
+                    aside = max(1, y - 2)  # never row 0: robots rest there
+                    if (near, aside) in self.lay.slot_sku:
+                        aside = y - 1  # a single stands at the top of the gap
+                    # (One row can't be done at all: the third from the top beside the gap,
+                    # where there is nowhere to set the outer pallet down. The layout puts
+                    # each column's calmest SKUs at the top, so it has not been needed.)
                     if q is not None:
                         chain.walk_to((near, y))
                         chain.wait_until(self.last_pick[q] + 1)
                         chain.dock(q)
-                        chain.walk_to((far, y - 2))
+                        chain.walk_to((far, aside))
                         chain.undock(q)
                     chain.walk_to((corridor, y))
                     chain.wait_until(self.last_pick[p] + 1)
@@ -1091,7 +1142,7 @@ class Solver:
                     chain.leave_here(p)
                     at = chain.t
                     if q is not None:
-                        chain.walk_to((far, y - 2))
+                        chain.walk_to((far, aside))
                         chain.dock(q)
                         chain.walk_to((near, y))
                         chain.leave_here(q)
@@ -1189,7 +1240,8 @@ def main(argv: list[str] | None = None) -> int:
     if solver.refilling and args.rings == 2:
         print(
             f"pallets taken to the bottom row and back: {solver.there_and_back}, "
-            f"{solver.dug} of them from enclosed columns; {solver.mid_lap} jobs done mid-lap"
+            f"{solver.dug} of them from enclosed columns; {solver.mid_lap} jobs done mid-lap; "
+            f"orders picked in each ring: {solver.orders_by_ring}"
         )
     elif solver.refilling:
         print(
