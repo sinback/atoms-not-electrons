@@ -334,3 +334,26 @@ def test_a_three_cell_gap_takes_four_singles_and_still_passes_the_referee(tmp_pa
     solver.solve()
     report = referee_score(solver, tmp_path)
     assert report["completed"] and report["score"] == solver.done_at, report
+
+
+def test_a_staged_worklist_needs_the_real_layout():
+    """The layout depends on which way pallets face in their racks, which a staged worklist
+    no longer shows. Given the real layout, a staged solver has nothing to haul."""
+    tuning = rings.Tuning(rings=2)
+    lay = rings.lay_out(BIG, tuning)
+    assert not rings.Solver(rings.staged(BIG, tuning), tuning, lay).jobs
+
+
+def test_rings_one_column_east_set_up_and_pass_the_referee(tmp_path):
+    """With ring A moved east there is no strip of three free columns beside the rings for
+    the east-facing pallets cleared from under them, so they wait below the racks. (They
+    once waited where a robot stands to reach the next rack, and setup never finished.)"""
+    tuning = rings.Tuning(rings=2, x0=45)
+    lay = rings.lay_out(BIG, tuning)
+    assert {y for _, y in lay.hold[-1]} == {34, 36, 38}
+    wl = Worklist(BIG.robots, BIG.sku_capacities, BIG.pallets, BIG.orders[:10])
+    solver = rings.Solver(wl, tuning, lay)
+    solver.solve()
+    assert not solver.jobs
+    report = referee_score(solver, tmp_path)
+    assert report["completed"] and report["score"] == solver.done_at, report

@@ -103,7 +103,9 @@ class Layout:
     ring_of: dict[Cell, int] = field(default_factory=dict)  # slot -> which ring it belongs to (-1: both)
     shared: dict[Cell, int] = field(default_factory=dict)  # two rings: slots at the top of the gap
     footprint: tuple[int, int, int] | None = None  # (west x, east x, lowest row) the rings need clear
-    hold: dict[int, int] = field(default_factory=dict)  # two rings: column cleared pallets wait in, by facing
+    hold: dict[int, list[Cell]] = field(
+        default_factory=dict
+    )  # two rings: where cleared pallets wait, by facing
     dump: list[Cell] = field(default_factory=list)  # where pallets in the way and not wanted are put
     doubles: set[int] = field(default_factory=set)  # SKUs that stand twice (one ring)
     junk: list[Cell] = field(default_factory=list)  # where pallets that are finished with are left
@@ -256,18 +258,21 @@ def lay_out(wl: Worklist, tuning: Tuning) -> Layout:
         # a row below the racks, each pushed east into its cell.
         out.footprint = (corridors[0] - 4, corridors[-1] + 4, bottom + 2)
         # Where the pallets of the rack under the rings wait, by which way they face. One is
-        # set down and later picked up from the same side, then stepped one column further
-        # out so that it can be driven past the others still waiting: three columns of floor.
-        # West-facing ones use the floor west of ring A. East-facing ones use the gap if it is
-        # three wide; else the floor east of ring B if that is; else the aisle west of ring A.
+        # set down and later picked up from the same side. Beside the rings they wait in a
+        # column, and each is stepped one column further out to be driven past the others
+        # still waiting, which takes three columns of floor: west of ring A for those that
+        # face west; for those that face east, the gap if it is three wide, else the floor
+        # east of ring B if that is. Failing both, they wait three apart on the open rows
+        # below the racks, further away, where each can leave without passing another.
+        rows = range(TOP, bottom)
         east_edge = corridors[-1] + 1
+        out.hold[1] = [(corridors[0] - 2, y) for y in rows]
         if tuning.gap >= 3:
-            east_facing = corridors[1] + 2
+            out.hold[-1] = [(corridors[1] + 2, y) for y in rows if y >= TOP + 2]
         elif east_edge + 3 < WIDTH:
-            east_facing = east_edge + 1
+            out.hold[-1] = [(east_edge + 1, y) for y in rows]
         else:
-            east_facing = corridors[0] - 5
-        out.hold = {1: corridors[0] - 2, -1: east_facing}
+            out.hold[-1] = [(x, y) for y in (34, 36, 38) for x in range(corridors[0] - 3, WIDTH - 1, 3)]
         out.dump = [(x, y) for y in (35, 37, 33) for x in range(39, 12, -2)]
         for cell in out.dump:
             out.push_from[cell] = (cell[0] - 1, cell[1])
@@ -403,8 +408,9 @@ class Solver:
     def __init__(self, wl: Worklist, tuning: Tuning | None = None, lay: Layout | None = None) -> None:
         self.wl = wl
         self.tuning = tuning or Tuning()
-        # The layout depends on the orders' demand, so a caller that changes the orders
-        # after staging must pass the layout the pallets were staged for.
+        # The layout depends on the orders' demand and on where the pallets start, so a
+        # caller that changes the orders, or stages the worklist, must pass the layout it
+        # worked out from the real one.
         self.lay = lay or lay_out(wl, self.tuning)
         lay = self.lay
         self.fleet = Fleet(
@@ -430,7 +436,7 @@ class Solver:
             for p in wl.pallets
             if in_footprint(lay, tuple(p.position)) and self.target.get(p.id) != tuple(p.position)
         ]
-        self.hold_rows = {1: list(range(TOP, lay.bottom)), -1: list(range(TOP + 2, lay.bottom))}
+        self.hold_free = {nat: list(cells) for nat, cells in lay.hold.items()}
         # Each corridor is filled from both ends at once: (corridor, end) -> the slots still to
         # fill on its west and east sides, in the order they have to go in.
         self.zip: dict[tuple[int, str], dict[int, list[Cell]]] = {}
@@ -579,19 +585,18 @@ class Solver:
         skip, self.rank = min(self.rank, max(0, len(nearest) - 1)), 0
         for p in nearest[skip : skip + 6]:
             start, nat = self.fleet.pallet_cell[p], self.nat[p]
-            hold_x = self.lay.hold[nat]
-            for y in sorted(self.hold_rows[nat], key=lambda y: abs(y - start[1]))[:3]:
+            for hold in sorted(self.hold_free[nat], key=lambda cell: self._far(cell, start))[:3]:
                 chain = RingChain(self.fleet, robot, now)
                 try:
                     chain.walk_to((start[0] - nat, start[1]))
                     chain.dock(p)
-                    chain.walk_to((hold_x - nat, y))
+                    chain.walk_to((hold[0] - nat, hold[1]))
                     chain.leave_here(p)
                     chain.commit()
                 except NoPlan:
                     continue
                 self.to_clear.remove(p)
-                self.hold_rows[nat].remove(y)
+                self.hold_free[nat].remove(hold)
                 self.hauled += 1
                 self.setup_done_at = max(self.setup_done_at, chain.t)
                 return True
@@ -1484,9 +1489,10 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     tuning = Tuning(rings=args.rings, look=args.look, endless=args.endless, seed=args.seed, gap=args.gap)
     wl = load_worklist(args.worklist)
+    lay = lay_out(wl, tuning)  # from the real worklist: it depends on where the pallets start
     if args.staged:
         wl = staged(wl, tuning)
-    solver = Solver(wl, tuning)
+    solver = Solver(wl, tuning, lay)
     stopped = ""
     try:
         solver.solve()

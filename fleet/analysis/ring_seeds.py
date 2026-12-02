@@ -25,7 +25,9 @@ def one(job: tuple[str, int, bool]) -> tuple[str, int, int | None]:
     setting, seed, real = job
     tuning = rings.Tuning(**{**json.loads(setting), "seed": seed})
     wl = load_worklist("worklists/BIG_ORDER.txt")
-    solver = rings.Solver(wl if real else rings.staged(wl, tuning), tuning)
+    # The layout is worked out from the real worklist (it depends on where the pallets start),
+    # and a staged run has to be told it.
+    solver = rings.Solver(wl if real else rings.staged(wl, tuning), tuning, rings.lay_out(wl, tuning))
     try:
         solver.solve()
     except RuntimeError:
