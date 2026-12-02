@@ -123,8 +123,6 @@ class Tuning:
     # One number per pallet, added to its distance when a robot chooses what to haul next in setup
     # (lower goes sooner). Empty means no nudging. Found by fleet.setup_search.
     haul_keys: tuple[float, ...] = ()
-    step_prefer: float = 0.0  # extra cost of a rider that could not be delivered by stepping in
-    sides_first: float = 0.0  # setup: bonus per column of distance from the middle (see _fill_order)
     top_first: float = 0.0  # setup: extra cost per shelf row of depth, so far rows are filled first
     step_in: bool = False  # in setup, deliver a side pallet by stepping into the empty slot beside its own
     haul_extra: int = 2  # setup: how many more pallets (0 to 2) a robot takes along on one haul
@@ -361,19 +359,15 @@ class Solver:
         return pallet not in self.staged and self.wl.pallets[pallet].position.y <= ZONE_BOTTOM
 
     def _fill_order(self, pallet: int) -> float:
-        """A cost that makes the shelf fill in an order that keeps it out of its own way.
+        """A cost that makes the far rows of the shelf fill first.
 
         A filled row is a wall 54 cells long, and a robot with a pallet on each side is three
-        cells wide. `top_first` fills the far rows first, so loaded robots walk up through
-        rows that are still empty. `sides_first` fills every row from its two ends inwards,
-        which leaves a doorway through the middle of all the rows; with both, the doorway is
-        wider at the bottom (a trapezoid). Measured: `top_first` alone shortens setup;
-        `sides_first` does cut detours but robots then walk further empty to fetch the
-        pallets whose turn it is, and setup comes out longer.
+        cells wide: once the near rows are full it must walk round their ends to reach a far
+        lane. Filling far rows first lets loaded robots walk up through rows still empty.
+        (Also filling each row from its ends inwards, to keep a doorway in the middle, cut
+        detours further but cost more in empty walking; see STORYTELLING.md.)
         """
-        x, y = self.slot[pallet]
-        middle = (SHELF_X[0] + SHELF_X[-1]) / 2
-        return self.tuning.top_first * y - self.tuning.sides_first * abs(x - middle)
+        return self.tuning.top_first * self.slot[pallet][1]
 
     def _haul(self, robot: int, now: int) -> bool:
         f = self.fleet
@@ -476,10 +470,6 @@ class Solver:
                 """How far out of the way pallet q is: to fetch it, and (weighted) to deliver it."""
                 (qx, qy), (tx, ty) = f.pallet_cell[q], self.slot[q]
                 nudge = self.tuning.haul_keys[q] if self.tuning.haul_keys else 0.0
-                # It will hang on the robot's side away from its rack aisle. If the slot on the
-                # robot's side of its own is already filled, it can't be delivered by stepping in.
-                if self.tuning.step_in and resting((tx + self._aisle(q), ty)):
-                    nudge += self.tuning.step_prefer
                 nudge += self._fill_order(q)
                 return abs(qx - hx) + abs(qy - hy) + match * (abs(tx - fx) + abs(ty - fy)) + nudge
 
