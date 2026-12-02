@@ -33,6 +33,7 @@ See docs/analysis/04-comb-bound.md for how the layout was chosen, and
 from __future__ import annotations
 
 import argparse
+import math
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -43,7 +44,6 @@ from warehouse.model import Pallet, Position, Robot, Worklist
 
 TOP = 2  # y of the first pallet in each column; rows above are free
 ROWS = 25
-BOTTOM = TOP + ROWS  # the row robots cross under the columns
 TURN_ROW = 20  # rows 17 to 22 have no racks: room to let go of a pallet and walk round it
 RACK_WEST = (10, 17, 24, 31, 38, 45)  # rack columns reached from their west; the others, from their east
 
@@ -57,6 +57,7 @@ class Tuning:
     look: int = 4  # waiting orders a free robot chooses among
     endless: bool = False  # pallets never run out: for bounds only
     nap: int = 2  # timesteps a robot that couldn't plan waits before trying again
+    doubles: int = 8  # one ring: how many of the busiest SKUs stand twice
     lead: int = 90  # bring a spare when the standing stock would last about this many timesteps
     due: float = 1.5  # a refilled pallet goes straight back if stock is under this many times `lead`'s worth
     dregs: int = 2  # a pallet holding fewer than this, with a fuller one standing, is taken away
@@ -80,6 +81,8 @@ class Layout:
     stand: dict[Cell, Cell] = field(default_factory=dict)  # slot -> where a robot stands to pick it
     # slot or lot cell -> where a robot stands to put a pallet in
     push_from: dict[Cell, Cell] = field(default_factory=dict)
+    bottom: int = TOP + ROWS  # the row robots cross under the columns
+    doubles: set[int] = field(default_factory=set)  # SKUs that stand twice (one ring)
     junk: list[Cell] = field(default_factory=list)  # where pallets that are finished with are left
     lot_sku: dict[Cell, int] = field(default_factory=dict)  # lot cell -> the SKU whose spare starts there
 
@@ -94,21 +97,34 @@ def lay_out(wl: Worklist, tuning: Tuning) -> Layout:
     if tuning.rings == 1:
         x0 = 50 if tuning.x0 is None else tuning.x0
         by_load = sorted(range(n), key=lambda s: -load[s])
+        # The busiest SKUs stand twice, in two outer slots of their own. One is picked from
+        # while the other waits full, so the empty one can go to the bottom row and come
+        # straight back to its own slot: one trip, no spare to fetch, and nobody waits.
+        # Every four of them make the ring a row longer.
+        rows = math.ceil((n + tuning.doubles) / 4)
+        outer_skus = 2 * rows - tuning.doubles
         # A single-pallet SKU that runs out has no spare: it can only be refilled in place,
         # which is possible in an outer column and not in an enclosed one. Trade places with
         # the calmest outer SKUs.
-        for s in [s for s in by_load[50:] if copies[s] == 1 and load[s] > 1]:
-            calm = max((k for k in range(50) if copies[by_load[k]] > 1), key=lambda k: k)
+        for s in [s for s in by_load[outer_skus:] if copies[s] == 1 and load[s] > 1]:
+            calm = max(k for k in range(outer_skus) if copies[by_load[k]] > 1)
             k = by_load.index(s)
             by_load[calm], by_load[k] = by_load[k], by_load[calm]
-        by_load[:50] = sorted(by_load[:50], key=lambda s: -load[s])
-        columns = {-1: by_load[0:50:2], 4: by_load[1:50:2], 1: by_load[50::2], 2: by_load[51::2]}
+        by_load[:outer_skus] = sorted(by_load[:outer_skus], key=lambda s: -load[s])
+        out.doubles = set([s for s in by_load[:outer_skus] if copies[s] > 1][: tuning.doubles])
+        west: list[int] = []
+        east: list[int] = []
+        for s in by_load[:outer_skus]:  # busiest lowest, a doubled SKU's two slots together
+            shorter = west if len(west) <= len(east) else east
+            shorter.extend([s, s] if s in out.doubles else [s])
+        columns = {-1: west, 4: east, 1: by_load[outer_skus::2], 2: by_load[outer_skus + 1 :: 2]}
         corridors = [x0, x0 + 3]
         sees = {-1: [0], 1: [0], 2: [1], 4: [1]}
         rings = [(0, 1)]
         outer = {-1: -1, 4: 1}
     else:
         x0 = 46 if tuning.x0 is None else tuning.x0
+        rows = ROWS
         shared = [s for s in range(n) if copies[s] == 1]
         rest = sorted((s for s in range(n) if copies[s] > 1), key=lambda s: load[s])
         shared += rest[: ROWS - len(shared)]
@@ -126,12 +142,14 @@ def lay_out(wl: Worklist, tuning: Tuning) -> Layout:
         sees = {-1: [0], 1: [0], 2: [1], 4: [1, 2], 6: [2], 7: [3], 9: [3]}
         rings = [(0, 1), (2, 3)]
         outer = {-1: -1, 9: 1}
+    bottom = out.bottom = TOP + rows
     by_corridor: list[dict[int, tuple[Cell, Cell]]] = [{} for _ in corridors]
     for dx, skus in columns.items():
-        assert len(skus) == ROWS, (dx, len(skus))
+        assert len(skus) <= rows, (dx, len(skus))
         for k, s in enumerate(skus):
-            cell = (x0 + dx, BOTTOM - 1 - k)
+            cell = (x0 + dx, bottom - 1 - k)
             out.slot_sku[cell] = s
+            out.stand[cell] = (corridors[sees[dx][0]], cell[1])
             if dx in outer:
                 out.open_side[cell] = outer[dx]
             for j in sees[dx]:
@@ -145,9 +163,6 @@ def lay_out(wl: Worklist, tuning: Tuning) -> Layout:
     mid = (corridors[0] + corridors[-1]) // 2
     xs = [x for x in range(corridors[0] - 9, min(60, corridors[-1] + 10)) if (x - x0) % 2 == 1]
     out.pockets = sorted(((x, 0) for x in xs), key=lambda c: abs(c[0] - mid))
-    for reach in out.reach:
-        for stand, cell in reach.values():
-            out.stand[cell] = stand
     for cell in out.slot_sku:  # an enclosed pallet slides in along its column, from the corridor
         side = out.open_side.get(cell)
         out.push_from[cell] = (cell[0] + side, cell[1]) if side else out.stand[cell]
@@ -155,19 +170,19 @@ def lay_out(wl: Worklist, tuning: Tuning) -> Layout:
         # Beside each outer column: two columns of floor the runner drives on, then somewhere
         # for spares to wait (a lot), reached from the side away from the ring.
         for side, xs in ((-1, x0 - 1), (1, x0 + 4)):
-            corner = (xs, BOTTOM)  # seen from the corner of the lap, so it costs no walking
-            under = (xs - side, BOTTOM + 1)  # below that corner; pushed in along row 28
+            corner = (xs, bottom)  # seen from the corner of the lap, so it costs no walking
+            under = (xs - side, bottom + 1)  # below that corner; pushed in along row 28
             out.spare_slots[side] = [corner, under]
-            out.stand[corner] = out.stand[under] = (xs - side, BOTTOM)
+            out.stand[corner] = out.stand[under] = (xs - side, bottom)
             out.open_side[corner] = out.open_side[under] = side
             # Spares wait in line with the outer column, below it: nine cells a short drive
             # from both the bottom row and the lowest slots. The rest wait in a column further
             # out, lowest first. To the west that column stands beyond the last rack, in rows
             # the rack leaves open (but not the rows setup turns pallets round in), so nothing
             # in the rack has to move.
-            under_ring = [(xs, y) for y in range(BOTTOM + 3, 39)]
+            under_ring = [(xs, y) for y in range(bottom + 3, 39)]
             if side == 1:
-                further = [(xs + 3, y) for y in (*range(BOTTOM + 3, 39), *range(BOTTOM - 1, TOP - 1, -1))]
+                further = [(xs + 3, y) for y in (*range(bottom + 3, 39), *range(bottom - 1, TOP - 1, -1))]
             else:
                 # West, the last rack stands three cells out. Its column and the one three
                 # further are used in the rows the rack leaves open, except two rows left
@@ -183,8 +198,8 @@ def lay_out(wl: Worklist, tuning: Tuning) -> Layout:
             # Who starts in the lot: one spare for each of this side's outer SKUs, the busiest
             # lowest; then one for each enclosed SKU on this side that will need it; then
             # second spares while there is room. The rest stay in their racks.
-            mine = [s for c, s in out.slot_sku.items() if out.open_side.get(c) == side]
-            mine.sort(key=lambda s: -load[s])
+            mine = {s for c, s in out.slot_sku.items() if out.open_side.get(c) == side}
+            mine = sorted(mine - out.doubles, key=lambda s: -load[s])
             inner_x = xs - 2 * side
             inner = [s for c, s in out.slot_sku.items() if c[0] == inner_x and load[s] > 1]
             inner.sort(key=lambda s: -load[s])
@@ -295,10 +310,11 @@ class Solver:
         self.place: dict[int, Cell] = {}  # pallet -> the slot it stands in
         self.by_ring: list[dict[int, list[int]]] = []  # ring -> SKU -> pallets standing for it
         for reach in lay.reach:
-            mine: dict[int, list[int]] = {}
-            for s, (_, cell) in reach.items():
+            mine: dict[int, list[int]] = {s: [] for s in reach}
+            cells = lay.slot_sku if len(lay.reach) == 1 else {cell: s for s, (_, cell) in reach.items()}
+            for cell, s in cells.items():
                 assert self.sku[at[cell]] == s
-                mine[s] = [at[cell]]
+                mine[s].append(at[cell])
                 self.place[at[cell]] = cell
             self.by_ring.append(mine)
         self.ready_at = [0] * len(wl.pallets)  # first timestep a standing pallet can be picked
@@ -348,6 +364,7 @@ class Solver:
         self.fulfilled = 0
         self.done_at = 0
         self.now = 0
+        self.exchanges = 0  # trips that brought a spare up and took a finished pallet down
         self.straight_back = 0  # of `taken`: refilled pallets pushed straight back into a slot
         self.brought = self.taken = self.direct = 0  # spares brought, empties refilled, refilled in place
         self.refilling = not self.tuning.endless and self.tuning.rings == 1
@@ -506,7 +523,10 @@ class Solver:
     def _maybe_retire(self, ring: int, p: int) -> None:
         """Stop picking from a nearly empty pallet once a fuller one of its SKU stands."""
         others = [q for q in self.by_ring[ring][self.sku[p]] if q != p and q not in self.retiring]
-        if others and self.stock[p] < self.tuning.dregs:
+        dregs = self.tuning.dregs
+        if self.sku[p] in self.lay.doubles:  # a full one is always standing: don't wait for the last few
+            dregs = max(dregs, self.most[self.sku[p]] // 3)
+        if others and self.stock[p] < dregs and self.left[self.sku[p]] > 0:
             self.retiring.add(p)
 
     # -- refilling (one ring) ----------------------------------------------------
@@ -531,7 +551,7 @@ class Solver:
         """Push a full spare of the SKU that will run out soonest into an empty slot."""
         wanted = []
         for s, parked in self.parked.items():
-            if s in self.endless_skus or s in self.dig_side or not parked:
+            if s in self.endless_skus or s in self.dig_side or s in self.lay.doubles or not parked:
                 continue
             have = self._have(s)
             if have < self._low(s) and self.left[s] > have:
@@ -550,6 +570,21 @@ class Solver:
                 chain.dock(p)
                 chain.walk_to(self._beside(slot))
                 chain.leave_here(p)
+            except NoPlan:
+                continue
+            # Don't go back down empty-handed: take away a pallet that is finished with on
+            # this side, the nearest to where the runner now stands, on the same trip.
+            arrived = chain.t
+            snap = chain.snapshot()
+            also = None
+            waiting = [q for q in self.retiring if self.side[q] == side]
+            for q in sorted(waiting, key=lambda q: abs(self.place[q][1] - slot[1])):
+                try:
+                    also = (q, *self._take_steps(chain, q, vacated=lot_cell, used=slot))
+                    break
+                except NoPlan:
+                    chain.restore(snap)
+            try:
                 chain.commit()
             except NoPlan:
                 continue
@@ -558,11 +593,14 @@ class Solver:
             self.lot_free[side].sort(key=self.lay.lots[side].index)
             self.slot_free[side].remove(slot)
             self.place[p] = slot
-            self.ready_at[p] = chain.t
+            self.ready_at[p] = arrived
             self.by_ring[0][s].append(p)
             for q in self.by_ring[0][s]:
                 self._maybe_retire(0, q)
             self.brought += 1
+            if also:
+                self._took(*also, chain.t)
+                self.exchanges += 1
             return True
         return False
 
@@ -575,51 +613,68 @@ class Solver:
             for s, standing in self.by_ring[0].items()
             for p in standing
             if self.side.get(p) == side
+            and s not in self.lay.doubles
             and p not in self.retiring
             and any(q != p and q not in self.retiring for q in standing)
         ]
         if doubled and not any(self.side[p] == side for p in self.retiring):
             self.retiring.add(min(doubled, key=lambda p: self.stock[p]))
 
+    def _take_steps(
+        self, chain: Chain, p: int, vacated: Cell | None = None, used: Cell | None = None
+    ) -> tuple[Cell, bool]:
+        """Add to `chain`: pull out a pallet nobody picks from any more and refill it on the
+        bottom row. A doubled SKU's pallet goes back to its own slot. Otherwise, if its SKU is
+        due another pallet by then, it goes into the lowest empty slot; if not, it is parked
+        as a spare (in `vacated`, the lot cell this trip has just emptied, if there is one).
+        Returns where it went and whether that was a slot. NoPlan if it can't be done."""
+        side, slot, s = self.side[p], self.place[p], self.sku[p]
+        have = self._have(s)
+        home = s in self.lay.doubles
+        back = home or (have < self.tuning.due * self._low(s) and self.left[s] > have)
+        if home:
+            goal = slot
+        elif back:
+            goal = max([slot, *(c for c in self.slot_free[side] if c != used)], key=lambda c: c[1])
+        elif vacated or self.lot_free[side]:
+            goal = vacated or self.lot_free[side][0]
+        else:
+            raise NoPlan("nowhere to park it")
+        chain.walk_to(self._beside(slot))
+        chain.wait_until(self.last_pick[p] + 1)
+        chain.dock(p)
+        chain.walk_to((slot[0] + 2 * side, 39))
+        chain.walk_to(self.lay.push_from[goal])
+        chain.leave_here(p)
+        return goal, back
+
+    def _took(self, p: int, goal: Cell, back: bool, at: int) -> None:
+        side, slot, s = self.side[p], self.place[p], self.sku[p]
+        self.retiring.remove(p)
+        self.stock[p] = self.cap[p]
+        self.slot_free[side].append(slot)
+        self.taken += 1
+        if back:
+            self.slot_free[side].remove(goal)
+            self.place[p] = goal
+            self.ready_at[p] = at
+            self.straight_back += 1
+        else:
+            self.by_ring[0][s].remove(p)
+            del self.place[p]
+            self.lot_free[side].remove(goal)
+            self.parked[s].append(p)
+
     def _take(self, now: int) -> bool:
-        """Pull out a pallet nobody picks from any more and refill it on the bottom row. If its
-        SKU is due another pallet by then, push it straight back into the lowest empty slot;
-        otherwise park it as a spare."""
+        """A trip only to take a finished pallet away: when no spare is wanted anywhere."""
         for p in sorted(self.retiring, key=lambda p: self.last_pick[p]):
-            side, slot, s = self.side[p], self.place[p], self.sku[p]
-            have = self._have(s)
-            back = have < self.tuning.due * self._low(s) and self.left[s] > have
-            if back:
-                goal = max([slot, *self.slot_free[side]], key=lambda c: c[1])
-            elif self.lot_free[side]:
-                goal = self.lot_free[side][0]
-            else:
-                continue
             chain = RingChain(self.fleet, RUNNER, now)
             try:
-                chain.walk_to(self._beside(slot))
-                chain.wait_until(self.last_pick[p] + 1)
-                chain.dock(p)
-                chain.walk_to((slot[0] + 2 * side, 39))
-                chain.walk_to(self.lay.push_from[goal] if not back else self._beside(goal))
-                chain.leave_here(p)
+                goal, back = self._take_steps(chain, p)
                 chain.commit()
             except NoPlan:
                 continue
-            self.retiring.remove(p)
-            self.stock[p] = self.cap[p]
-            self.slot_free[side].append(slot)
-            self.taken += 1
-            if back:
-                self.slot_free[side].remove(goal)
-                self.place[p] = goal
-                self.ready_at[p] = chain.t
-                self.straight_back += 1
-            else:
-                self.by_ring[0][s].remove(p)
-                del self.place[p]
-                self.lot_free[side].remove(goal)
-                self.parked[s].append(p)
+            self._took(p, goal, back, chain.t)
             return True
         return False
 
@@ -691,18 +746,23 @@ class Solver:
                 due.append((have / self.rate[s], s, side, old))
         for _, s, side, old in sorted(due):
             # The new pallet: a full one from the lot if there is one, else one still in its
-            # rack, else one replaced earlier, which goes by the bottom row on its way.
-            ranked = sorted(self.others[s], key=lambda p: (p not in self.parked[s], p in self.spent))
-            new = ranked[0]
-            used = new in self.spent
-            staged_at = f.pallet_cell[new] if (new in self.parked[s] or used) else None
-            if staged_at:
-                goal = staged_at  # the old pallet takes the new one's place in the lot
-            elif side == -1 and self.junk_free:
-                goal = self.junk_free[0]
-            elif len(self.lot_free[side]) > 1:
-                goal = self.lot_free[side][-1]
-            else:
+            # rack, else one replaced earlier, which goes by the bottom row on its way. The
+            # old pallet has to be left somewhere: in the new one's lot cell if it had one.
+            new = goal = staged_at = None
+            used = False
+            for p in sorted(self.others[s], key=lambda p: (p not in self.parked[s], p in self.spent)):
+                used = p in self.spent
+                staged_at = f.pallet_cell[p] if (p in self.parked[s] or used) else None
+                if staged_at:
+                    goal = staged_at
+                elif side == -1 and self.junk_free:
+                    goal = self.junk_free[0]
+                elif len(self.lot_free[side]) > 1:
+                    goal = self.lot_free[side][-1]
+                if goal is not None:
+                    new = p
+                    break
+            if new is None:
                 continue
             inner = self.place[old]
             y = inner[1]
@@ -793,7 +853,7 @@ class Solver:
         if self._bring(now) or self._take(now) or self._dig(now) or self._refill_in_place(now):
             return True
         # Nothing to do: wait on the floor west of the ring, below it, out of everyone's way.
-        park = (self.lay.down[0] - 3, BOTTOM + 2)
+        park = (self.lay.down[0] - 3, self.lay.bottom + 2)
         return self.fleet.robot_cell[RUNNER] != park and self._step_aside(RUNNER, now, [park])
 
     def _step_aside(self, robot: int, now: int, goals: list[Cell]) -> bool:
@@ -877,7 +937,8 @@ def main(argv: list[str] | None = None) -> int:
     if solver.refilling:
         print(
             f"spares brought {solver.brought}, empties refilled {solver.taken} "
-            f"({solver.straight_back} straight back in), refilled in place "
+            f"({solver.exchanges} on the trip that brought a spare), "
+            f"{solver.straight_back} straight back in, refilled in place "
             f"{solver.direct}, enclosed pallets replaced {solver.dug}"
             + ("; ENCLOSED PALLETS ENDLESS" if solver.tuning.inner_endless else "")
         )
