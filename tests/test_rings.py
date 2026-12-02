@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from fleet import rings
+from fleet.core import Chain, Fleet
 from warehouse import dump_worklist, load_worklist
 from warehouse.model import Worklist
 
@@ -66,8 +67,8 @@ def test_a_short_endless_run_passes_the_referee(n, tmp_path):
 
 def test_one_ring_refills_its_outer_columns(tmp_path):
     """Real stock in the outer columns: spares come in, empties go to the bottom row, and the
-    referee agrees with every pick. The enclosed columns are still endless (not built)."""
-    tuning = rings.Tuning(rings=1)
+    referee agrees with every pick. The enclosed columns are endless here, to keep it short."""
+    tuning = rings.Tuning(rings=1, inner_endless=True)
     solver = rings.Solver(some_orders(tuning, 200), tuning, rings.lay_out(BIG, tuning))
     solver.solve()
     assert solver.brought > 20 and solver.taken > 15
@@ -94,7 +95,7 @@ def test_two_rings_with_real_stock_stop_when_a_pallet_empties():
 def test_setup_from_the_real_start_passes_the_referee(tmp_path):
     """The plain setup: every pallet `targets` names is hauled from its rack, then picking
     starts. Checked against the real worklist, with nothing pretended."""
-    tuning = rings.Tuning(rings=1, inner_endless=False)
+    tuning = rings.Tuning(rings=1)
     wl = Worklist(BIG.robots, BIG.sku_capacities, BIG.pallets, BIG.orders[:20])
     solver = rings.Solver(wl, tuning, rings.lay_out(BIG, tuning))
     assert len(solver.jobs) > 140
@@ -104,3 +105,28 @@ def test_setup_from_the_real_start_passes_the_referee(tmp_path):
     assert all(solver.fleet.pallet_cell[p] == cell for p, cell in moved.items() if p in solver.place)
     report = referee_score(solver, tmp_path)
     assert report["completed"] and report["score"] == solver.done_at, report
+
+
+def test_no_single_pallet_sku_that_runs_out_stands_in_an_enclosed_column():
+    lay = rings.lay_out(BIG, rings.Tuning(rings=1))
+    for cell, s in lay.slot_sku.items():
+        if len(BIG.pallets_by_sku[s]) == 1 and BIG.total_demand[s] > BIG.sku_capacities[s]:
+            assert cell in lay.open_side
+
+
+@pytest.mark.parametrize(("kind", "allowed"), [(Chain, True), (rings.RingChain, False)])
+def test_a_pallet_may_not_leave_a_cell_as_another_arrives(kind, allowed):
+    """The referee loses track of a dragged pallet that enters a cell in the timestep another
+    dragged pallet leaves it. `Chain` only stops whoever plans second from arriving;
+    `RingChain` also stops whoever plans second from leaving."""
+    fleet = Fleet(robot_cell=[(8, 5), (10, 3)], free_at=[0, 0], pallet_cell=[(9, 5), (10, 4)])
+    first = kind(fleet, 0, 0)
+    first.dock(0)
+    first.wait(1)
+    first.walk_to((9, 5))  # its pallet arrives at (10, 5) in state 3
+    first.commit()
+    second = kind(fleet, 1, 0)
+    second.dock(1)
+    second.walk_to((10, 4))  # its pallet is at (10, 5) in state 2
+    assert second.t == 2
+    assert second._can_be_at((11, 4), 3, (10, 4)) is allowed  # and would leave it in state 3
