@@ -79,7 +79,7 @@ def run_one(seed: int) -> dict:
     first_pick: dict[int, int] = {}
     last_fulfil: dict[int, int] = {}
     last_action: dict[int, int] = {}
-    for t, r, kind, _, _ in solver.fleet.actions:
+    for t, r, kind, _, _ in solver.fleet.done_actions():
         last_action[r] = max(last_action.get(r, -1), t)
         if kind == "pick":
             first_pick[r] = min(first_pick.get(r, t), t)
