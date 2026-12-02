@@ -774,3 +774,15 @@ The first whole run kept one robot back to do nothing but refill. We tried to ma
 - **Finished pallets wait for a lift.** A pallet that is picked empty used to get a trip of its own. Unless it holds its side's last empty slot, it now waits for the trip that next brings a spare to that side. Staged: 33,930.
 
 The whole run from the real worklist is now **36,882**, referee-checked, no head-on swaps. Of that, about 2,750 is the plain setup. The refill work is still the largest thing that isn't picking or walking the ring: 393 laps carried a job, and each was about 75 timesteps longer for it. An enclosed pallet costs the most to replace, about 110 timesteps, 50 times.
+
+### Two rings side by side (35,703): the first ring run to beat the lanes
+
+sinback asked for a first two-ring file soon, and turned down the easy version. Two rings on opposite edges of the warehouse would each fit without touching a rack, but five robots can't split 2.5 and 2.5, and a robot that changes ring would walk the width of the floor. They had to stand together.
+
+So the two rings stand side by side on the east side, three cells apart. The gap is service floor, so all four outer columns have open floor beside them. Ring A stands every SKU. Ring B stands every SKU that has a second pallet, and a third pallet of five busy ones in the slots left over. 200 pallets stand, and nothing is spare.
+
+- **Refilling is simpler than with one ring.** There is another pallet of nearly everything in the other ring, so a low pallet is taken to the bottom row and brought straight back, by whichever robot is at the bottom of its lap. No spares, no empty slots to manage. An enclosed pallet comes out through the outer slot in its row, as before, but only 27 times in the run.
+- **The single-pallet SKUs unbalance it.** They can only stand in ring A, so every order that needs one is picked there, about two orders in three, whatever ring B holds. The first rule for when to refill looked at a SKU's stock across both rings, and the run stopped at 495 orders with ring A's pallet empty and ring B's full. Ring A's pallets are now judged on their own, and a pallet that an unplannable order is short of is refilled whatever the totals say.
+- **Setup had to learn about the rack.** The rings stand where the last rack is. A pallet in that rack can only be pulled out across cells where ring A's outer columns go, so once those were filled the rest of the rack was walled in, and setup stopped with 58 pallets to go. Now nothing else moves until that rack is clear; a pallet whose slot isn't ready waits in a row below the racks.
+
+The whole run from the real worklist: **35,703**, referee-checked, no head-on swaps. That is the first ring result below the lanes' 36,096, and it carries a setup of 3,965, more than twice the lanes'. With setup already done, two rings finish in 31,685 and one ring in 33,930.

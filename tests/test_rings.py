@@ -16,19 +16,27 @@ CLI = Path("vendor/ti-testbench/cli.mjs")
 
 
 @pytest.mark.parametrize("n", [1, 2])
-def test_layout_gives_every_ring_every_sku(n):
+def test_layout_gives_every_ring_what_it_can(n):
     lay = rings.lay_out(BIG, rings.Tuning(rings=n))
-    # One ring: every SKU once, and the doubled SKUs twice. Two rings: 75 SKUs twice, 25 once.
-    assert len(lay.slot_sku) == (100 + rings.Tuning().doubles if n == 1 else 175)
+    # One ring: every SKU once, and the doubled SKUs twice. Two rings: a whole ring each.
+    assert len(lay.slot_sku) == (100 + rings.Tuning().doubles if n == 1 else 200)
     assert len(lay.doubles) == (rings.Tuning().doubles if n == 1 else 0)
-    for reach in lay.reach:
-        assert set(reach) == set(range(BIG.num_skus))
-        for stand, cell in reach.values():
-            assert abs(stand[0] - cell[0]) == 1 and stand[1] == cell[1]
-            assert stand not in lay.slot_sku
+    singles = {s for s in range(BIG.num_skus) if len(BIG.pallets_by_sku[s]) == 1}
+    for ring in range(n):
+        skus = {s for cell, s in lay.slot_sku.items() if lay.ring_of[cell] == ring}
+        # Ring A has everything; ring B everything that has a second pallet.
+        assert skus == set(range(BIG.num_skus)) - (singles if ring == 1 else set())
+    for cell in lay.slot_sku:
+        stand = lay.stand[cell]
+        assert abs(stand[0] - cell[0]) == 1 and stand[1] == cell[1]
+        assert stand not in lay.slot_sku
+    standing = {}
+    for s in lay.slot_sku.values():
+        standing[s] = standing.get(s, 0) + 1
+    assert all(k <= len(BIG.pallets_by_sku[s]) for s, k in standing.items())
     lots = {c for lot in lay.lots.values() for c in lot}
     assert not lots & set(lay.slot_sku)
-    assert all(c in lay.push_from for c in (*lay.slot_sku, *lots))
+    assert all(c in lay.push_from for c in (*lay.slot_sku, *lots, *lay.dump))
 
 
 @pytest.mark.parametrize("n", [1, 2])
@@ -105,14 +113,35 @@ def test_enclosed_columns_are_replaced(tmp_path):
     assert report["completed"] and report["score"] == solver.done_at, report
 
 
-def test_two_rings_with_real_stock_stop_when_a_pallet_empties():
-    """Refilling is built for one ring only so far."""
+def test_two_rings_refill_there_and_back(tmp_path):
+    """Two rings with real stock: low pallets go to the bottom row and come straight back,
+    including some from the enclosed columns, and the referee agrees with all of it."""
     tuning = rings.Tuning(rings=2)
-    solver = rings.Solver(rings.staged(BIG, tuning), tuning)
-    with pytest.raises(RuntimeError, match="stuck"):
-        solver.solve()
-    assert 0 < solver.fulfilled < 1000
+    lay = rings.lay_out(BIG, tuning)
+    caps = tuple(min(c, 60) for c in BIG.sku_capacities)
+    wl = rings.staged(BIG, tuning)
+    wl = Worklist(wl.robots, caps, wl.pallets, wl.orders[:150])
+    solver = rings.Solver(wl, tuning, lay)
+    solver.solve()
+    assert solver.there_and_back > 20 and solver.dug > 0 and solver.mid_lap > 10
     assert min(solver.stock) >= 0
+    report = referee_score(solver, tmp_path)
+    assert report["completed"] and report["score"] == solver.done_at, report
+
+
+def test_two_rings_setup_clears_the_rack_under_them(tmp_path):
+    tuning = rings.Tuning(rings=2)
+    wl = Worklist(BIG.robots, BIG.sku_capacities, BIG.pallets, BIG.orders[:10])
+    solver = rings.Solver(wl, tuning, rings.lay_out(BIG, tuning))
+    under = [p.id for p in BIG.pallets if rings.in_footprint(solver.lay, tuple(p.position))]
+    assert len(under) > 30  # the last rack, down to just below the rings
+    solver.solve()
+    assert not solver.jobs
+    for p in under:  # each is in a slot or out of the way
+        cell = solver.fleet.pallet_cell[p]
+        assert cell in solver.lay.slot_sku or not rings.in_footprint(solver.lay, cell)
+    report = referee_score(solver, tmp_path)
+    assert report["completed"] and report["score"] == solver.done_at, report
 
 
 def test_setup_from_the_real_start_passes_the_referee(tmp_path):
