@@ -48,7 +48,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from fleet.core import INF, Cell, Chain, Fleet, NoPlan
+from fleet.core import INF, WIDTH, Cell, Chain, Fleet, NoPlan
 from warehouse import dump_worklist, load_worklist
 from warehouse.model import Pallet, Position, Robot, Worklist
 
@@ -68,6 +68,7 @@ class Tuning:
     endless: bool = False  # pallets never run out: for bounds only
     nap: int = 2  # timesteps a robot that couldn't plan waits before trying again
     doubles: int = 8  # one ring: how many of the busiest SKUs stand twice
+    gap: int = 3  # two rings: how many cells of floor between them (3 or 2)
     singles_at_gap: bool = True  # two rings: four single-pallet SKUs stand where both rings pass
     setup_only: bool = False  # stop when setup is done; the score is then when the last haul ends
     nudges: tuple = ()  # (timestep, nudge) pairs from the checkpoint search: see `Solver.apply`
@@ -100,6 +101,7 @@ class Layout:
     ring_of: dict[Cell, int] = field(default_factory=dict)  # slot -> which ring it belongs to (-1: both)
     shared: dict[Cell, int] = field(default_factory=dict)  # two rings: slots at the top of the gap
     footprint: tuple[int, int, int] | None = None  # (west x, east x, lowest row) the rings need clear
+    hold: dict[int, int] = field(default_factory=dict)  # two rings: column cleared pallets wait in, by facing
     dump: list[Cell] = field(default_factory=list)  # where pallets in the way and not wanted are put
     doubles: set[int] = field(default_factory=set)  # SKUs that stand twice (one ring)
     junk: list[Cell] = field(default_factory=list)  # where pallets that are finished with are left
@@ -155,24 +157,31 @@ def lay_out(wl: Worklist, tuning: Tuning) -> Layout:
         # row. With all five in ring A, three orders in four could only be picked there.
         # The least ordered single stays in ring A.
         singles = sorted((s for s in range(n) if copies[s] == 1), key=lambda s: -wl.total_demand[s])
-        top_of_gap = [(x0 + 5, TOP), (x0 + 7, TOP), (x0 + 5, 0), (x0 + 7, 0)]
+        # A gap three cells wide takes four: its middle column is the way down for the two on
+        # row 0. A gap two cells wide takes two, each over its own column.
+        g = tuning.gap
+        b = 5 + g  # ring B's columns start this far east of ring A's west corridor
+        if g == 3:
+            top_of_gap = [(x0 + 5, TOP), (x0 + 7, TOP), (x0 + 5, 0), (x0 + 7, 0)]
+        else:
+            top_of_gap = [(x0 + 5, TOP), (x0 + 6, TOP)]
         if tuning.singles_at_gap:
             out.shared = dict(zip(top_of_gap, singles, strict=False))
         twos = [s for s in by_load if copies[s] > 1]
         threes = [s for s in twos if copies[s] > 2]
         # The top slot of each outer column that faces the gap is left empty: a robot can't
         # stand beside it to pull a pallet out, because a single stands there.
-        gap = 1 if out.shared else 0
-        n_outer = 2 * rows - gap
+        lost = 1 if out.shared else 0
+        n_outer = 2 * rows - lost
         ring_a = [s for s in by_load if s not in out.shared.values()]
-        extra_a = threes[: 4 * rows - gap - len(ring_a)]  # a second pallet of these in ring A
+        extra_a = threes[: 4 * rows - lost - len(ring_a)]  # a second pallet of these in ring A
         ring_a = sorted(ring_a + extra_a, key=lambda s: -load[s])
         for s in [s for s in ring_a[n_outer:] if copies[s] == 1 and load[s] > 1]:
             calm = max(k for k in range(n_outer) if copies[ring_a[k]] > 1)  # see the one-ring case
             k = ring_a.index(s)
             ring_a[calm], ring_a[k] = ring_a[k], ring_a[calm]
         ring_a[:n_outer] = sorted(ring_a[:n_outer], key=lambda s: -load[s])
-        extra = [s for s in threes if s not in extra_a][: 4 * rows - gap - len(twos)]
+        extra = [s for s in threes if s not in extra_a][: 4 * rows - lost - len(twos)]
         b_outer = sorted(twos[: n_outer - len(extra)] + extra, key=lambda s: -load[s])
         b_inner = twos[n_outer - len(extra) :]
         # Which of a pair of columns a SKU stands in makes no difference to picking, so it is
@@ -198,12 +207,12 @@ def lay_out(wl: Worklist, tuning: Tuning) -> Layout:
         columns = {}
         columns[-1], columns[4] = split(a_out, len(a_out) - len(a_out) // 2, len(a_out) // 2)
         columns[2], columns[1] = split(a_in, len(a_in) // 2, len(a_in) - len(a_in) // 2)
-        columns[8], columns[13] = split(b_outer, len(b_outer) // 2, len(b_outer) - len(b_outer) // 2)
-        columns[11], columns[10] = split(b_inner, len(b_inner) // 2, len(b_inner) - len(b_inner) // 2)
-        corridors = [x0, x0 + 3, x0 + 9, x0 + 12]
-        sees = {-1: [0], 1: [0], 2: [1], 4: [1], 8: [2], 10: [2], 11: [3], 13: [3]}
+        columns[b], columns[b + 5] = split(b_outer, len(b_outer) // 2, len(b_outer) - len(b_outer) // 2)
+        columns[b + 3], columns[b + 2] = split(b_inner, len(b_inner) // 2, len(b_inner) - len(b_inner) // 2)
+        corridors = [x0, x0 + 3, x0 + b + 1, x0 + b + 4]
+        sees = {-1: [0], 1: [0], 2: [1], 4: [1], b: [2], b + 2: [2], b + 3: [3], b + 5: [3]}
         rings = [(0, 1), (2, 3)]
-        outer = {-1: -1, 4: 1, 8: -1, 13: 1}
+        outer = {-1: -1, 4: 1, b: -1, b + 5: 1}
     bottom = out.bottom = TOP + rows
     by_corridor: list[dict[int, tuple[Cell, Cell]]] = [{} for _ in corridors]
     for dx, skus in columns.items():
@@ -244,6 +253,19 @@ def lay_out(wl: Worklist, tuning: Tuning) -> Layout:
         # The rings stand where the last rack is. Its pallets that no slot wants are moved to
         # a row below the racks, each pushed east into its cell.
         out.footprint = (corridors[0] - 4, corridors[-1] + 4, bottom + 2)
+        # Where the pallets of the rack under the rings wait, by which way they face. One is
+        # set down and later picked up from the same side, then stepped one column further
+        # out so that it can be driven past the others still waiting: three columns of floor.
+        # West-facing ones use the floor west of ring A. East-facing ones use the gap if it is
+        # three wide; else the floor east of ring B if that is; else the aisle west of ring A.
+        east_edge = corridors[-1] + 1
+        if tuning.gap >= 3:
+            east_facing = corridors[1] + 2
+        elif east_edge + 3 < WIDTH:
+            east_facing = east_edge + 1
+        else:
+            east_facing = corridors[0] - 5
+        out.hold = {1: corridors[0] - 2, -1: east_facing}
         out.dump = [(x, y) for y in (35, 37, 33) for x in range(39, 12, -2)]
         for cell in out.dump:
             out.push_from[cell] = (cell[0] - 1, cell[1])
@@ -555,7 +577,7 @@ class Solver:
         skip, self.rank = min(self.rank, max(0, len(nearest) - 1)), 0
         for p in nearest[skip : skip + 6]:
             start, nat = self.fleet.pallet_cell[p], self.nat[p]
-            hold_x = self.lay.down[0] - 2 if nat == 1 else self.lay.up[0] + 2
+            hold_x = self.lay.hold[nat]
             for y in sorted(self.hold_rows[nat], key=lambda y: abs(y - start[1]))[:3]:
                 chain = RingChain(self.fleet, robot, now)
                 try:

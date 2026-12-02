@@ -303,3 +303,20 @@ def test_the_checkpoint_search_runs_on_a_ring_solver_and_its_plan_replays():
     replay = small(rings.Tuning(rings=2, nudges=tuple(result.plan)))
     replay.solve()
     assert replay.solution_text() == result.solution and replay.score() == result.score
+
+
+def test_a_two_cell_gap_takes_two_singles_and_still_passes_the_referee(tmp_path):
+    """sinback's idea: the rings one column closer. The gap's two columns are each one
+    single's way down, so two singles stand there and the other three stay in ring A."""
+    tuning = rings.Tuning(rings=2, gap=2)
+    lay = rings.lay_out(BIG, tuning)
+    assert lay.up[0] + 5 == lay.down[1]  # outer column, two cells of gap, outer column
+    assert len(lay.shared) == 2 and {cell[1] for cell in lay.shared} == {rings.TOP}
+    caps = tuple(min(c, 60) for c in BIG.sku_capacities)
+    wl = rings.staged(BIG, tuning)
+    wl = Worklist(wl.robots, caps, wl.pallets, wl.orders[:150])
+    solver = rings.Solver(wl, tuning, lay)
+    solver.solve()
+    assert solver.there_and_back > 20
+    report = referee_score(solver, tmp_path)
+    assert report["completed"] and report["score"] == solver.done_at, report
