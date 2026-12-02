@@ -599,3 +599,18 @@ Idle time and backtracking together are worth at most 3.7% of the run. Walking i
 ## Interlude: the refills, audited
 
 We asked how much capacity the refill runner throws away and how long pallets are gone (sinback/atoms-not-electrons#32). A log the solver writes but never reads (the solution file stays byte-for-byte the same) records every refill, and each logged stock was checked against the pick lines in the solution file. In the 37,106 run, pallets were taken holding 26.2 pallet-loads in all, mostly on companions, and were away 91 timesteps at the median; only 3 of 271 had left a picker short. Rerunning with other thresholds over five seeds moved the score by less than the seed noise, while dropping companions altogether cost 4,250. The thresholds are already near the bottom of a flat valley. The one surprise: more of the refills above the theoretical minimum come from pallets refilled late and never drained than from stock thrown back early. The full write-up is [`docs/analysis/03-refill-audit.md`](docs/analysis/03-refill-audit.md). Like the two interludes above, it points away from refilling and pickers' waits and back towards walking.
+
+## Interlude: a comb instead of lanes, bounded before building
+
+With the lanes near their ceiling, sinback asked a fresh agent for a wildly different design, then for a doctored bound on the most promising one. The reasoning started from one number: an order has 36.7 different SKUs out of 100 and no SKU is rare, so every order must pass nearly every SKU, and a robot in a one-cell corridor passes two pallets a move. The walk has a floor near 50 moves. The lanes' pickers walk 88. The difference is the lanes' shape: row switches, trips to the fulfillment row, backtracking.
+
+The design is a comb: pallet columns hanging from the top with one-cell corridors between, one U per order, one-way traffic so nobody owns a corridor. The SKUs that need refilling get corridors of their own with a service lane behind the walls, which is the lesson from our one-cell lanes (never put a pallet that needs refilling somewhere narrow) applied to the whole floor plan. The full write-up is [`docs/analysis/04-comb-bound.md`](docs/analysis/04-comb-bound.md).
+
+The toy (`fleet/analysis/comb_toy.py`) writes a doctored worklist and a solution the referee accepts: **27,348** with pallets in place and nothing running out, where the lanes do about 33,000 of comparable work. With real capacities and refills charged in robot time it is 30,779, on a deliberately crude refill rule.
+
+What we'd pass on:
+
+- **The first run was worse than the lanes.** Without a traffic rule the robots met head-on and spent up to 166 timesteps an order. The geometry was as predicted; the estimate had simply assumed away traffic. One-way routes brought waiting down to one timestep an order.
+- **A bug pointed at the better layout.** A test run on 150 orders walked 8 fewer moves an order than the full run. It had computed the refill SKUs from those 150 orders, found almost none, and so built a comb with no separate refill aisle. That showed the aisle's detours were the cost, and led to turning the refill aisle on its side.
+- **Every column of floor is a move per order,** because every order crosses the comb. Compacting the plan from 26 columns to 17 was worth 1,600.
+- **Setup is not measured.** The estimate for a finished solver, 30,000 to 32,000, assumes setup costs about what the lanes' does.
