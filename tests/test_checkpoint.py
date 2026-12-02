@@ -73,3 +73,16 @@ def test_nothing_before_not_before_is_touched() -> None:
     result = checkpoint.improve(Walker([]), [], seconds=0.5, rng=random.Random(2), every=20, not_before=150)
 
     assert result.plan and all(t >= 150 for t, _ in result.plan)
+
+
+def test_nudges_the_solver_started_with_stay_in_the_plan() -> None:
+    """They are scheduled inside the solver, so a change made before one does not undo it."""
+    started_with = [(270, ("pace", 1))]  # hurry, but only near the end
+    result = checkpoint.improve(
+        Walker(started_with), started_with, seconds=1.0, rng=random.Random(3), every=20
+    )
+
+    assert result.accepted >= 1 and (270, ("pace", 1)) in result.plan
+    replay = Walker(result.plan)
+    replay.advance()
+    assert (replay.score(), replay.solution_text()) == (result.score, result.solution)

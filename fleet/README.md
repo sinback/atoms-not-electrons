@@ -104,6 +104,9 @@ PYTHONPATH=src python3 -m fleet.improve --minutes 20 --rounds 2
 
 ### Using it with a different solver
 
+Recommendations on designing a solver for it, choosing nudges, how long to run it and how to
+check a result are in [`docs/handoff/checkpoint-search.md`](../docs/handoff/checkpoint-search.md).
+
 The search knows nothing about lanes, shelves or this layout. A new solver can use it by
 providing eight things (the `Checkpointable` contract in `fleet/checkpoint.py`):
 
