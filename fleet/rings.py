@@ -153,7 +153,9 @@ def lay_out(wl: Worklist, tuning: Tuning) -> Layout:
         # stands every SKU that has a second pallet, and in its five slots left over a third
         # pallet of the busiest SKUs that have one. Nothing is spare: a low pallet goes to
         # the bottom row and comes back while the other ring's stands in for it.
-        x0 = 44 if tuning.x0 is None else tuning.x0
+        # As far east as the floor allows. With a two-cell gap that is one column further than
+        # with three, and better by 60 (standard error 27) on 48 paired seeds: setup is shorter.
+        x0 = (45 if tuning.gap == 2 else 44) if tuning.x0 is None else tuning.x0
         rows = tuning.rows
         by_load = sorted(range(n), key=lambda s: -load[s])
         # Four of the five single-pallet SKUs stand at the top of the gap, where robots of

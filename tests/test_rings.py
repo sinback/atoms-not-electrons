@@ -348,12 +348,26 @@ def test_rings_one_column_east_set_up_and_pass_the_referee(tmp_path):
     """With ring A moved east there is no strip of three free columns beside the rings for
     the east-facing pallets cleared from under them, so they wait below the racks. (They
     once waited where a robot stands to reach the next rack, and setup never finished.)"""
-    tuning = rings.Tuning(rings=2, x0=45)
+    tuning = rings.Tuning(rings=2)
     lay = rings.lay_out(BIG, tuning)
+    assert lay.down[0] == 45  # the default position, with a two-cell gap
     assert {y for _, y in lay.hold[-1]} == {34, 36, 38}
     wl = Worklist(BIG.robots, BIG.sku_capacities, BIG.pallets, BIG.orders[:10])
     solver = rings.Solver(wl, tuning, lay)
     solver.solve()
     assert not solver.jobs
+    report = referee_score(solver, tmp_path)
+    assert report["completed"] and report["score"] == solver.done_at, report
+
+
+def test_rings_one_column_west_of_the_default_still_set_up(tmp_path):
+    """The position that was the default before: there the east-facing cleared pallets wait
+    in a column east of ring B."""
+    tuning = rings.Tuning(rings=2, x0=44)
+    lay = rings.lay_out(BIG, tuning)
+    assert len({x for x, _ in lay.hold[-1]}) == 1
+    wl = Worklist(BIG.robots, BIG.sku_capacities, BIG.pallets, BIG.orders[:10])
+    solver = rings.Solver(wl, tuning, lay)
+    solver.solve()
     report = referee_score(solver, tmp_path)
     assert report["completed"] and report["score"] == solver.done_at, report
