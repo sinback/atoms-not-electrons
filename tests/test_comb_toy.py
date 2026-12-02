@@ -38,7 +38,7 @@ def replay(layout, starts, lines, orders):
     assert sum(waiting.values()) == 0
 
 
-@pytest.mark.parametrize("kind", ["ab", "pit"])
+@pytest.mark.parametrize("kind", ["ab", "pit", "ring2"])
 def test_a_short_run_is_legal(kind):
     _, caps, pallets, orders = comb_toy.read_worklist(WORKLIST)
     few = orders[:12]
