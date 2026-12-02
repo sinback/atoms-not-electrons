@@ -15,7 +15,7 @@ import statistics
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
 
-from fleet.lanes import Solver, Tuning
+from fleet.lanes import Solver, Tuning, pretend
 from warehouse import load_worklist
 
 
@@ -29,6 +29,14 @@ def score(job: tuple[dict, int]) -> int | None:
     except RuntimeError:  # stuck, or far too slow to matter
         return None
     return solver.done_at
+
+
+def marker(text: str) -> str:
+    """A warning for a variant that bends the rules (lanes.EXPERIMENT_ONLY): its score isn't real."""
+    changes = json.loads(text)
+    changes.pop("haul_keys", None)
+    what = pretend(replace(Tuning(), **changes))
+    return f"  [PRETEND WORLD, {what}: not a legal solution]" if what else ""
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -54,7 +62,7 @@ def main(argv: list[str] | None = None) -> int:
         mean, best = statistics.mean(b for _, b in pairs), min(b for _, b in pairs)
         print(
             f"{statistics.mean(diffs):+6.0f} (std err {error:3.0f}), better in {better} of {len(diffs)}, "
-            f"mean {mean:.0f}, best {best}, failed {scores.count(None)}: {text}"
+            f"mean {mean:.0f}, best {best}, failed {scores.count(None)}: {text}{marker(text)}"
         )
     return 0
 

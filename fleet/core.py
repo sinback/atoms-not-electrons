@@ -52,6 +52,9 @@ class Fleet:
     actions: list[tuple[int, int, str, int, int]] = field(default_factory=list)
     searches: int = 0
     allow_swaps: bool = False  # see Chain._can_be_at
+    # Set by an experiment that bends the rules (see lanes.EXPERIMENT_ONLY): why this run's
+    # actions are not a legal solution. `solution_text` then refuses to write one.
+    not_a_solution: str = ""
     shelf: frozenset[Cell] | None = None  # every slot, once the shelf is built (see Chain._distances)
     fields: dict[frozenset[Cell], dict[Cell, int]] = field(default_factory=dict)
     cutoff: int | None = None  # the run ended here: later actions were booked but never happen
@@ -90,6 +93,9 @@ class Fleet:
         return True
 
     def solution_text(self) -> str:
+        if self.not_a_solution:
+            why = self.not_a_solution
+            raise NotASolution(f"this run is not a legal solution ({why}); only its score means anything")
         return "".join(f"{t} {r} {kind} {x} {y}\n" for t, r, kind, x, y in sorted(self.done_actions()))
 
     def done_actions(self) -> list[tuple[int, int, str, int, int]]:
@@ -141,6 +147,10 @@ class Fleet:
         self.shelf = snap["shelf"]
         self.fields = dict(snap["fields"])
         self.cutoff = snap["cutoff"]
+
+
+class NotASolution(Exception):
+    """A pretend-world run was asked for a solution file. Its score bounds an idea; its moves are illegal."""
 
 
 class NoPlan(Exception):
