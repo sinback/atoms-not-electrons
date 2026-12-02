@@ -80,8 +80,18 @@ Every number here was measured; the place to verify it is given.
 - **If two robots could share every standing cell, the score would drop by about 430**
   (1.2%). That is the whole prize for avoiding in-lane conflicts. STORYTELLING, "Checked
   before building: a second copy".
-- **With no refills at all the score would be only about 3% lower.** Refilling is near its
-  limit (`docs/analysis/03-refill-audit.md`).
+- **Refilling costs about 12.6% of the score, not 3%.** Corrected on 3 December. With
+  pallets that never run out, today's solver scores 31,919 on every seed, against a mean
+  of 36,533 over six seeds as it is: about 4,600 timesteps. The 3% figure we quoted for
+  days was measured when robot 4 did nothing but refill, so removing refills then only
+  removed the pickers' waiting. Now robot 4 picks whenever it is free, so every
+  timestep of refilling is a timestep of picking lost. Measured on the 36,096 file with
+  `python3 -m fleet.analysis.refill_time`: robot 4 does all 117 trips and spends 52.5% of
+  its time after setup on them (17,976 robot-timesteps). A trip is about 154 timesteps:
+  35 walking to the first pallet, 51 carrying down (including collecting the others), 51
+  carrying back, 10 docking and undocking, 3 walking round a pallet, 4 walking back to
+  picking. `docs/analysis/03-refill-audit.md` found the *timing* of refills near its
+  limit; it did not look at who does them or how far they walk.
 
 ## What has been tried on order choice
 
@@ -158,10 +168,10 @@ at the top of this list.
   timesteps more than a lane 1 order, some 7,000 robot-timesteps in all. Only the part
   that moves when orders are dealt differently can be won, not the whole.
 - **Two applicants are a thousand timesteps ahead** (35,055 and 35,600 against our 36,096).
-  That is more than any ceiling we have measured for the current design: perfect refills
-  are worth about 3%, removing all in-lane conflicts 1.2%, order luck 1 to 3%. So they are
-  probably doing something structurally different, or searching far longer. Worth an hour
-  of fresh thinking about what a 3% better *design* looks like before tuning this one.
+  On 2 December we thought that was more than any ceiling left in this design. That was
+  wrong, because we were under-counting refilling (see "Refilling costs about 12.6%"
+  above). Refilling is the one pool big enough to hold a thousand timesteps: about 4,600
+  in all. Removing in-lane conflicts is worth 1.2% at most and order luck 1 to 3%.
 - How good is the best ordering we could ever find? A bound is needed before building:
   for example, the best of several hundred seeds, or an auction that is allowed to peek
   at the true cost by simulating each candidate order before choosing.
