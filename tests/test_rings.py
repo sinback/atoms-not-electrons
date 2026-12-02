@@ -158,6 +158,14 @@ def test_two_rings_setup_clears_the_rack_under_them(tmp_path):
         assert cell in solver.lay.slot_sku or not rings.in_footprint(solver.lay, cell)
     report = referee_score(solver, tmp_path)
     assert report["completed"] and report["score"] == solver.done_at, report
+    # Nearly every slot was filled two at a time, by a robot with a pallet on each side.
+    assert solver.pairs > 80
+    wrong_way = sum(
+        solver.nat[solver.pallet_for[cell]] != cell[0] - solver.lay.stand[cell][0]
+        for cell in solver.lay.slot_sku
+        if cell not in solver.lay.shared
+    )
+    assert wrong_way <= 5
 
 
 def test_setup_from_the_real_start_passes_the_referee(tmp_path):
