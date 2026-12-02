@@ -120,6 +120,9 @@ class Tuning:
     swaps: bool = False
     wait_for_cell: int = 1  # times a picker waits for a robot on its next standing cell before skipping
     haul_match: float = 0.0  # weight on slot distance when choosing pallets to ride along in setup
+    # One number per pallet, added to its distance when a robot chooses what to haul next in setup
+    # (lower goes sooner). Empty means no nudging. Found by fleet.setup_search.
+    haul_keys: tuple[float, ...] = ()
     haul_extra: int = 2  # setup: how many more pallets (0 to 2) a robot takes along on one haul
     self_refill: bool = True  # narrow lanes: a picker facing an empty pallet refills it itself
     burst: int = 0  # a picker books at most this many picks at once (0 = a whole stop), so others can pass
@@ -361,9 +364,11 @@ class Solver:
         def resting(cell: Cell) -> bool:
             return any(pr.end == INF for pr in f.rests.get(cell, ()))
 
-        def distance(p: int) -> int:
+        keys = self.tuning.haul_keys
+
+        def distance(p: int) -> float:
             x, y = f.pallet_cell[p]
-            return abs(x - rx) + abs(y - ry)
+            return abs(x - rx) + abs(y - ry) + (keys[p] if keys else 0.0)
 
         tried = 0
         for pallet in sorted(self.jobs, key=lambda p: (not self._in_zone(p), distance(p))):
@@ -449,7 +454,8 @@ class Solver:
             def cost(q: int) -> float:
                 """How far out of the way pallet q is: to fetch it, and (weighted) to deliver it."""
                 (qx, qy), (tx, ty) = f.pallet_cell[q], self.slot[q]
-                return abs(qx - hx) + abs(qy - hy) + match * (abs(tx - fx) + abs(ty - fy))
+                nudge = self.tuning.haul_keys[q] if self.tuning.haul_keys else 0.0
+                return abs(qx - hx) + abs(qy - hy) + match * (abs(tx - fx) + abs(ty - fy)) + nudge
 
             near = sorted(self.jobs, key=cost)
             for q in near[:12]:
