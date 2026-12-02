@@ -548,6 +548,23 @@ On 3 December sinback came back to refilling with yesterday's question, "are the
 
 About 2,100 timesteps, the largest bound we have measured for anything short of removing refills altogether. The pickers' share is not free in reality: perhaps 8 timesteps per pallet for the two legs, around 2,200 robot-timesteps or 440 of score, and a picker carrying a pallet fills both cells of its lane. But even a third of the bound would pass the two scores above us.
 
+**What the bound is made of, and what it can afford.** Three follow-ups the same morning:
+
+- *The busiest pallets are already at the row ends* (SKU 0 is one column in, SKU 1 two; the median refill is three columns in). So the 100 timesteps a trip spends inside the shelf are not walking along rows. They are gripping: 573 dockings for 269 refills, because to carry three the robot pulls each pallet into the lane, sets it down and takes it again on a side, and reverses that to put it back.
+- *A fixed cluster does not work.* If the three most-refilled pallets of each row always travel together from one cell, the mean score is 36,469 when full ones are topped up and 37,200 when only low ones go (139 trips, up from 117), against 36,533. The pallets that are low at any moment are rarely the same three. The bound's 2,100 comes from docking *whichever* three are low at once, which needs pallets that move to the stop.
+- *How much carrying it can afford.* The bound charged the pickers nothing. Charging the lane's picker a toll of standing still, per pallet, when it goes to the stop and again when it returns:
+
+| Toll per pallet, each way | Mean score (six seeds) |
+|---|---|
+| As it is, no bus stop | 36,533 |
+| 0 | 34,413 |
+| 6 | 35,024 |
+| 10 | 35,430 |
+| 15 | 35,807 |
+| 25 | 37,021 |
+
+Each timestep of toll costs about 100 of score, and the idea breaks even at about 21 timesteps per pallet each way. Pulling a pallet out, carrying it a few columns the way the picker was going, and pushing it into a stop slot is about 4 actions plus some awkwardness, so there is room.
+
 ### Checked against numbers we already had: placing SKUs that go together
 
 While brainstorming narrower lanes, sinback proposed crunching the order list to place SKUs that are ordered together next to each other, so that a robot could grab both from one spot. Two parts of that needed correcting, and one part was already measured.
