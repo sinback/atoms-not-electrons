@@ -424,6 +424,19 @@ So it is not refilling that gets in the way. It is two pickers in one lane wanti
 
 Lesson: the study pointed at the right place but the wrong cause. Counting what the blocking robot was doing took one small script and changed the fix from "keep the refiller out of lanes" to "wait three timesteps".
 
+### Checked before building: a second copy of the busiest pallets
+
+Since two pickers in a lane collide over the busiest pallets, one idea was a second copy of those SKUs elsewhere in the lane (or against a wall), so the two robots stand at different cells. Before building it we measured the most it could give: a doctored planner in which robot bodies never block each other on the standing cells of the top K SKUs' pallets. (Not a legal solution; only the solver's own count matters here.) Sixteen seeds each, paired against the unchanged solver (mean 36,936):
+
+| Standing cells shared | Mean | Change | Standard error |
+|---|---|---|---|
+| top 5 SKUs | 37,052 | +115 | 74 |
+| top 10 SKUs | 36,763 | -174 | 98 |
+| top 20 SKUs | 36,938 | +2 | 114 |
+| all 100 SKUs | 36,510 | -426 | 82 |
+
+The first three rows are not distinguishable from no change, and they don't even move in one direction. Only removing every standing-cell conflict in the warehouse shows a clear gain, about 1.2%, and no layout can do that. A second copy would cover a handful of SKUs at best and costs a pallet the other lanes need, so we did not build it.
+
 ### Checked against numbers we already had: placing SKUs that go together
 
 While brainstorming narrower lanes, sinback proposed crunching the order list to place SKUs that are ordered together next to each other, so that a robot could grab both from one spot. Two parts of that needed correcting, and one part was already measured.
