@@ -143,8 +143,12 @@ def lay_out(wl: Worklist, tuning: Tuning) -> Layout:
             out.spare_slots[side] = [corner, under]
             out.stand[corner] = out.stand[under] = (xs - side, BOTTOM)
             out.open_side[corner] = out.open_side[under] = side
-            rows = [*range(BOTTOM + 3, 39), *range(BOTTOM - 1, TOP - 1, -1)]  # 27-29 stay clear to cross
-            out.lots[side] = [(xs + 3 * side, y) for y in rows]
+            # Spares wait in line with the outer column, below it: nine cells a short drive
+            # from both the bottom row and the lowest slots. The rest wait in a column further
+            # out, lowest first. Rows 28 and 29 stay clear so the runner can cross.
+            under_ring = [(xs, y) for y in range(BOTTOM + 3, 39)]
+            rows = [*range(BOTTOM + 3, 39), *range(BOTTOM - 1, TOP - 1, -1)]
+            out.lots[side] = under_ring + [(xs + 3 * side, y) for y in rows]
         out.staging = [(x, y) for y in STAGING_ROWS for x in range(40, 3, -1)]
     else:
         lanes = {x0 - 3, x0 - 2, corridors[-1] + 2, corridors[-1] + 3}  # kept clear to the bottom row
@@ -367,7 +371,7 @@ class Solver:
             if not self.slot_free[side]:
                 self._make_room(side)
                 continue
-            slot = self.slot_free[side][0]
+            slot = max(self.slot_free[side], key=lambda c: c[1])  # the lowest: nearest the bottom row
             lot_cell = self.fleet.pallet_cell[p]
             chain = Chain(self.fleet, RUNNER, now)
             try:
@@ -379,7 +383,8 @@ class Solver:
                 continue
             chain.commit()
             self.parked[s].remove(p)
-            self.lot_free[side].insert(0, lot_cell)
+            self.lot_free[side].append(lot_cell)
+            self.lot_free[side].sort(key=self.lay.lots[side].index)
             self.slot_free[side].remove(slot)
             self.place[p] = slot
             self.ready_at[p] = chain.t
