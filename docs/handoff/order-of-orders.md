@@ -153,8 +153,10 @@ at the top of this list.
   lane 4 than in lane 1, and that cost is the same whatever the order holds, while the
   picking and walking inside the lane grow with the order's size. Two things follow that
   nobody has tried: give the lower lanes the *larger* orders, so the fixed walk is paid
-  fewer times; and let robot 4 do its picking in the top lanes. Both are bounded by simple
-  arithmetic before building: about 420 orders pay an extra 5 to 17 timesteps each.
+  fewer times; and let robot 4 do its picking in the top lanes. Simple arithmetic bounds
+  both before building: the 649 orders picked in lanes 2 to 4 pay about 5, 11 and 17
+  timesteps more than a lane 1 order, some 7,000 robot-timesteps in all. Only the part
+  that moves when orders are dealt differently can be won, not the whole.
 - **Two applicants are a thousand timesteps ahead** (35,055 and 35,600 against our 36,096).
   That is more than any ceiling we have measured for the current design: perfect refills
   are worth about 3%, removing all in-lane conflicts 1.2%, order luck 1 to 3%. So they are
