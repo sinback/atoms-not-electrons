@@ -565,6 +565,15 @@ About 2,100 timesteps, the largest bound we have measured for anything short of 
 
 Each timestep of toll costs about 100 of score, and the idea breaks even at about 21 timesteps per pallet each way. Pulling a pallet out, carrying it a few columns the way the picker was going, and pushing it into a stop slot is about 4 actions plus some awkwardness, so there is room.
 
+**A first build that lost: the gap.** The stop needs a place where a robot has a pallet to its north, west and east at once. An empty slot in a row is such a place: a robot standing in it has the neighbouring slots on its two sides. So step one was to leave one slot empty near the busy end of every row, put the row's two busiest pallets either side of it, and let the refiller dock them by stepping in (`Tuning.gap`, off by default). It did what it was meant to do to the gripping: dockings after setup fell from 1,146 to 828 and walking round pallets from 308 timesteps to 74. And the score got worse, over 8 seeds:
+
+| | Against today |
+|---|---|
+| The gap layout alone, pallets gripped the old way | +339 (standard error 160) |
+| Plus docking from the gap | +823, then +601 after a fix |
+
+Two causes we could measure. The layout: spreading the two busiest SKUs either side of an empty slot costs the pickers about 2 timesteps per order along the lane and 1 in row switches. And the order of the trip: the first version returned the gap pallets last, so SKUs 0, 1, 2 and 4 were away for 108 timesteps per refill instead of 83; returning them first recovered about 220 of the loss but not the rest. The bound never saw either cost, because in the bound the pallets never moved and the stop was nowhere in particular. A bound that leaves out the geometry is a bound on the idea, not on any build of it.
+
 ### Checked against numbers we already had: placing SKUs that go together
 
 While brainstorming narrower lanes, sinback proposed crunching the order list to place SKUs that are ordered together next to each other, so that a robot could grab both from one spot. Two parts of that needed correcting, and one part was already measured.
