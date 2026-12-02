@@ -30,7 +30,9 @@ Where this is (one ring: a whole run from the real Big Order passes the referee)
   next brings a spare to its side if it can wait.
 - Enclosed columns are replaced through the outer slot in the same row (`Solver._dig`).
 - Two rings: a whole run from the real Big Order passes the referee too. The rings stand
-  where the last rack is, so setup first clears that rack (`Solver._haul`).
+  where the last rack is, so setup first moves that rack's pallets three cells aside
+  (`Solver._clear`), then fills every corridor from both ends, two pallets a trip
+  (`Solver._zip`). Four single-pallet SKUs stand at the top of the gap between the rings.
 
 See docs/analysis/04-comb-bound.md for how the layout was chosen, and
 `fleet/analysis/comb_toy.py` for the toy the numbers there came from.
