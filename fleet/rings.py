@@ -17,12 +17,17 @@ With two rings side by side the column between them is shared (it holds the sing
 SKUs and the 20 calmest others), and 175 pallets stand.
 
 Where this is:
-- Setup is not built. `staged` returns the Big Order with every pallet already in its slot,
-  in a lot beside the ring, or in the staging rows, and the solver starts from that.
+- Setup is as plain as it can be (`Solver._haul`): one pallet a trip from its rack to its
+  slot or its side's lot. A pallet nobody needs yet stays in its rack. It is there so that
+  a whole run can be watched in the official testbench, and is not tuned at all.
+  `staged` skips it: the same worklist with every hauled pallet already in place.
 - One ring refills its outer columns for real: robot 4 pushes a full spare into an empty
   slot, and once the old pallet is picked empty it takes that to the bottom row and parks
-  it as the next spare. The enclosed columns are still treated as endless
-  (`Tuning.inner_endless`), and the referee is told the same (`Solver.referee_worklist`).
+  it as the next spare.
+- The enclosed columns can't be refilled yet. By default they are treated as endless
+  (`Tuning.inner_endless`) and the referee has to be given the same capacities
+  (`Solver.referee_worklist`). With `--honest` nothing is pretended, the file is valid
+  against the real worklist, and the run stops when the first enclosed pallet is empty.
 - Two rings pick, but don't refill yet.
 
 See docs/analysis/04-comb-bound.md for how the layout was chosen, and
@@ -36,14 +41,15 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from fleet.core import Cell, Chain, Fleet, NoPlan
+from fleet.core import INF, Cell, Chain, Fleet, NoPlan
 from warehouse import dump_worklist, load_worklist
 from warehouse.model import Pallet, Position, Robot, Worklist
 
 TOP = 2  # y of the first pallet in each column; rows above are free
 ROWS = 25
 BOTTOM = TOP + ROWS  # the row robots cross under the columns
-STAGING_ROWS = (31, 34, 37)  # spare pallets wait here, each row reached from the two rows below it
+TURN_ROW = 20  # rows 17 to 22 have no racks: room to let go of a pallet and walk round it
+RACK_WEST = (10, 17, 24, 31, 38, 45)  # rack columns reached from their west; the others, from their east
 
 
 @dataclass(frozen=True)
@@ -70,12 +76,14 @@ class Layout:
     down: list[int] = field(default_factory=list)
     up: list[int] = field(default_factory=list)
     pockets: list[Cell] = field(default_factory=list)
-    staging: list[Cell] = field(default_factory=list)
     open_side: dict[Cell, int] = field(default_factory=dict)  # outer slots: dx towards open floor
     # One ring only, for refilling. Keyed by side: -1 is the west outer column, +1 the east.
     spare_slots: dict[int, list[Cell]] = field(default_factory=dict)  # empty slots a new pallet can go in
     lots: dict[int, list[Cell]] = field(default_factory=dict)  # where full spares wait, best first
     stand: dict[Cell, Cell] = field(default_factory=dict)  # slot -> where a robot stands to pick it
+    # slot or lot cell -> where a robot stands to put a pallet in
+    push_from: dict[Cell, Cell] = field(default_factory=dict)
+    lot_sku: dict[Cell, int] = field(default_factory=dict)  # lot cell -> the SKU whose spare starts there
 
 
 def lay_out(wl: Worklist, tuning: Tuning) -> Layout:
@@ -134,9 +142,12 @@ def lay_out(wl: Worklist, tuning: Tuning) -> Layout:
     for reach in out.reach:
         for stand, cell in reach.values():
             out.stand[cell] = stand
+    for cell in out.slot_sku:  # an enclosed pallet slides in along its column, from the corridor
+        side = out.open_side.get(cell)
+        out.push_from[cell] = (cell[0] + side, cell[1]) if side else out.stand[cell]
     if tuning.rings == 1:
-        # Beside each outer column: two columns of floor the runner drives on, then a column
-        # where spares wait (the lot), then two more columns of floor to reach them from.
+        # Beside each outer column: two columns of floor the runner drives on, then somewhere
+        # for spares to wait (a lot), reached from the side away from the ring.
         for side, xs in ((-1, x0 - 1), (1, x0 + 4)):
             corner = (xs, BOTTOM)  # seen from the corner of the lap, so it costs no walking
             under = (xs - side, BOTTOM + 1)  # below that corner; pushed in along row 28
@@ -145,39 +156,65 @@ def lay_out(wl: Worklist, tuning: Tuning) -> Layout:
             out.open_side[corner] = out.open_side[under] = side
             # Spares wait in line with the outer column, below it: nine cells a short drive
             # from both the bottom row and the lowest slots. The rest wait in a column further
-            # out, lowest first. Rows 28 and 29 stay clear so the runner can cross.
+            # out, lowest first. To the west that column stands beyond the last rack, in rows
+            # the rack leaves open (but not the rows setup turns pallets round in), so nothing
+            # in the rack has to move.
             under_ring = [(xs, y) for y in range(BOTTOM + 3, 39)]
-            rows = [*range(BOTTOM + 3, 39), *range(BOTTOM - 1, TOP - 1, -1)]
-            out.lots[side] = under_ring + [(xs + 3 * side, y) for y in rows]
-        out.staging = [(x, y) for y in STAGING_ROWS for x in range(40, 3, -1)]
-    else:
-        lanes = {x0 - 3, x0 - 2, corridors[-1] + 2, corridors[-1] + 3}  # kept clear to the bottom row
-        out.staging = [(x, y) for y in STAGING_ROWS for x in range(59, 3, -1) if x not in lanes]
+            if side == 1:
+                further = [(xs + 3, y) for y in (*range(BOTTOM + 3, 39), *range(BOTTOM - 1, TOP - 1, -1))]
+            else:
+                further = [(xs - 6, y) for y in (*range(38, 32, -1), *range(6, 1, -1))]
+            out.lots[side] = under_ring + further
+            for cell in (*out.spare_slots[side], *out.lots[side]):
+                out.push_from[cell] = (cell[0] + side, cell[1])
+            # The spares of this side's SKUs start in its lot, the busiest SKU's lowest.
+            mine = [s for c, s in out.slot_sku.items() if out.open_side.get(c) == side]
+            mine.sort(key=lambda s: -load[s])
+            spares = [s for s in mine for _ in range(copies[s] - 1)]
+            out.lot_sku.update(zip(out.lots[side], spares, strict=False))
     return out
 
 
-def staged(wl: Worklist, tuning: Tuning) -> Worklist:
-    """The same orders with setup already done: one pallet of the right SKU in every slot,
-    the rest in the staging rows (nearest the ring first), and the robots on row 0."""
-    lay = lay_out(wl, tuning)
+def targets(wl: Worklist, lay: Layout) -> dict[int, Cell]:
+    """Where setup takes each pallet: one of the right SKU to every slot, and spares of the
+    outer columns' SKUs to that side's lot. A pallet with no entry stays in
+    its rack. Where there is a choice, a pallet is preferred that the robot can pull out of
+    its rack already holding it on the side it must push from (no letting go and re-docking),
+    then the nearest."""
     spare = {s: list(ps) for s, ps in wl.pallets_by_sku.items()}
     where: dict[int, Cell] = {}
+
+    def give(cell: Cell, sku: int) -> None:
+        want = cell[0] - lay.push_from[cell][0]
+        best = min(
+            spare[sku],
+            key=lambda p: (
+                tuple(p.position) != cell,  # already there: a staged worklist
+                natural_side(p.position) != want,
+                abs(p.position.x - cell[0]) + abs(p.position.y - cell[1]),
+            ),
+        )
+        spare[sku].remove(best)
+        where[best.id] = cell
+
     for cell, s in lay.slot_sku.items():
-        where[spare[s].pop().id] = cell
-    mid = lay.down[0] + 1
-    free = sorted(lay.staging, key=lambda c: abs(c[0] - mid) + c[1])
-    load = {s: wl.total_demand[s] / wl.sku_capacities[s] for s in range(wl.num_skus)}
-    for side, lot in lay.lots.items():  # the busiest outer SKUs' spares wait lowest in their side's lot
-        mine = [s for c, s in lay.slot_sku.items() if lay.open_side.get(c) == side]
-        waiting = sorted((p for s in mine for p in spare[s]), key=lambda p: -load[p.sku])
-        for p, cell in zip(waiting, lot, strict=False):
-            where[p.id] = cell
-            spare[p.sku].remove(p)
-    left = sorted((p for ps in spare.values() for p in ps), key=lambda p: -load[p.sku])
-    for p, cell in zip(left, free, strict=False):
-        where[p.id] = cell
-    assert len(where) == len(wl.pallets)
-    pallets = tuple(Pallet(p.id, Position(*where[p.id]), p.sku) for p in wl.pallets)
+        give(cell, s)
+    for cell, s in lay.lot_sku.items():
+        give(cell, s)
+    return where
+
+
+def natural_side(position: Position) -> int:
+    """+1 if a robot pulling this pallet out of its rack has it on its east side, -1 if west."""
+    return 1 if position.x in RACK_WEST else -1
+
+
+def staged(wl: Worklist, tuning: Tuning) -> Worklist:
+    """The same orders with setup already done: every pallet that `targets` moves is where it
+    is going, and the robots are on row 0. For bounds, and for work on anything but setup."""
+    lay = lay_out(wl, tuning)
+    where = targets(wl, lay)
+    pallets = tuple(Pallet(p.id, Position(*where.get(p.id, p.position)), p.sku) for p in wl.pallets)
     robots = tuple(Robot(r.id, Position(*lay.pockets[r.id])) for r in wl.robots)
     return Worklist(robots, wl.sku_capacities, pallets, wl.orders)
 
@@ -198,24 +235,27 @@ class Solver:
             free_at=[0] * len(wl.robots),
             pallet_cell=[tuple(p.position) for p in wl.pallets],
         )
-        every_lot = {c for lot in lay.lots.values() for c in lot}
-        every_spare_slot = {c for cells in lay.spare_slots.values() for c in cells}
-        self.fleet.shelf = frozenset({*self.fleet.pallet_cell, *every_lot, *every_spare_slot})
         self.sku = [p.sku for p in wl.pallets]
         self.cap = [wl.sku_capacities[p.sku] for p in wl.pallets]
         self.stock = list(self.cap)  # what is left after every committed pick
-        at = {tuple(p.position): p.id for p in wl.pallets}
+        self.target = targets(wl, lay)
+        at = {cell: p for p, cell in self.target.items()}
+        # Setup: the pallets not yet where they are going. Empty if the worklist was staged.
+        self.jobs = [p for p, cell in self.target.items() if tuple(wl.pallets[p].position) != cell]
+        self.hauled = 0
+        self.setup_done_at = 0
         self.place: dict[int, Cell] = {}  # pallet -> the slot it stands in
-        self.standing: dict[int, list[int]] = {s: [] for s in range(wl.num_skus)}  # per ring 0 SKU
         self.by_ring: list[dict[int, list[int]]] = []  # ring -> SKU -> pallets standing for it
         for reach in lay.reach:
             mine: dict[int, list[int]] = {}
             for s, (_, cell) in reach.items():
-                assert cell in at and self.sku[at[cell]] == s, f"slot {cell} is not set up"
+                assert self.sku[at[cell]] == s
                 mine[s] = [at[cell]]
                 self.place[at[cell]] = cell
             self.by_ring.append(mine)
         self.ready_at = [0] * len(wl.pallets)  # first timestep a standing pallet can be picked
+        for p in self.jobs:
+            self.ready_at[p] = INF
         self.last_pick = [-1] * len(wl.pallets)  # latest committed pick
         self.retiring: set[int] = set()  # standing, but no new picks: waiting to be taken away
         self.endless_skus: set[int] = set()
@@ -249,6 +289,71 @@ class Solver:
         self.now = 0
         self.brought = self.taken = self.direct = 0  # spares brought, empties refilled, refilled in place
         self.refilling = not self.tuning.endless and self.tuning.rings == 1
+        if not self.jobs:
+            self._close_the_shelf()
+
+    def _close_the_shelf(self) -> None:
+        """Every haul is booked, so the walls are final: robots carrying nothing can share
+        distance fields computed once (see `Chain._distances`)."""
+        lay = self.lay
+        cells = {c for group in (*lay.lots.values(), *lay.spare_slots.values()) for c in group}
+        self.fleet.shelf = frozenset({*self.fleet.pallet_cell, *cells})
+
+    # -- setup: as plain as it can be ---------------------------------------------
+    #
+    # One pallet a trip. Pull it out of its rack, let go and take hold again from the other
+    # side if it has to be pushed from there, drive to where it is going, push it in. Nothing
+    # here is tuned: it exists so that a whole run can be watched in the official testbench.
+
+    def _allowed(self, p: int) -> bool:
+        """An enclosed column fills from the top down, each pallet slid up the corridor from
+        the bottom, so the one above must be in first."""
+        cell = self.target[p]
+        if cell not in self.lay.slot_sku or cell in self.lay.open_side or cell[1] == TOP:
+            return True
+        above = (cell[0], cell[1] - 1)
+        return all(self.target[q] != above for q in self.jobs)
+
+    def _haul(self, robot: int, now: int) -> bool:
+        here = self.fleet.robot_cell[robot]
+        todo = [p for p in self.jobs if self._allowed(p)]
+        todo.sort(
+            key=lambda p: (
+                abs(self.fleet.pallet_cell[p][0] - here[0]) + abs(self.fleet.pallet_cell[p][1] - here[1])
+            )
+        )
+        for p in todo[:6]:
+            start = self.fleet.pallet_cell[p]
+            cell = self.target[p]
+            push = self.lay.push_from[cell]
+            nat = natural_side(Position(*start))
+            want = (cell[0] - push[0], cell[1] - push[1])
+            chain = Chain(self.fleet, robot, now)
+            try:
+                chain.walk_to((start[0] - nat, start[1]))
+                chain.dock(p)
+                if want != (nat, 0):
+                    # Held on the wrong side to push it in. Take it to the open rows between
+                    # the two blocks of racks, let go, walk round it, and take hold again.
+                    chain.walk_to((start[0] - 2 * nat, TURN_ROW))
+                    chain.undock(p)
+                    out = (start[0] - nat, TURN_ROW)
+                    chain.walk_to((out[0] - want[0], out[1] - want[1]))
+                    chain.dock(p)
+                chain.walk_to(push)
+                chain.leave_here(p)
+                chain.commit()
+            except NoPlan:
+                continue
+            self.jobs.remove(p)
+            self.ready_at[p] = chain.t
+            self.hauled += 1
+            self.setup_done_at = max(self.setup_done_at, chain.t)
+            if not self.jobs:
+                self._close_the_shelf()
+            return True
+        # Nothing to carry from here: get out of everyone's way.
+        return here[1] != 0 and self._step_aside(robot, now, self.lay.pockets)
 
     def referee_worklist(self) -> Worklist:
         """The worklist the referee must be given to accept this run: the same one, except that
@@ -318,7 +423,8 @@ class Solver:
                 if best is None or cost < best[0]:
                     best = (cost, *planned, order, ring)
         if best is None:
-            return False
+            # Left somewhere in the ring by setup, with nothing it can plan: go and rest on row 0.
+            return self.fleet.robot_cell[robot][1] != 0 and self._step_aside(robot, now, self.lay.pockets)
         _, chain, stops, order, ring = best
         picked_at = {cell: t for t, kind, cell in chain.acts if kind == "pick"}  # the last pick of each
         chain.commit()
@@ -469,7 +575,20 @@ class Solver:
         return False
 
     def _run(self, now: int) -> bool:
-        return self._bring(now) or self._take(now) or self._refill_in_place(now)
+        if self._bring(now) or self._take(now) or self._refill_in_place(now):
+            return True
+        # Nothing to do: wait on the floor west of the ring, below it, out of everyone's way.
+        park = (self.lay.down[0] - 3, BOTTOM + 2)
+        return self.fleet.robot_cell[RUNNER] != park and self._step_aside(RUNNER, now, [park])
+
+    def _step_aside(self, robot: int, now: int, goals: list[Cell]) -> bool:
+        chain = Chain(self.fleet, robot, now)
+        try:
+            chain.walk(goals, forever=True)
+            chain.commit()
+        except NoPlan:
+            return False
+        return True
 
     # -- the clock -------------------------------------------------------------
 
@@ -481,7 +600,13 @@ class Solver:
             for r in robots:
                 if f.free_at[r] > now or self.sleep[r] > now:
                     continue
-                if self._run(now) if (self.refilling and r == RUNNER) else self._pick(r, now):
+                if self.jobs:
+                    acted = self._haul(r, now)
+                elif self.refilling and r == RUNNER:
+                    acted = self._run(now)
+                else:
+                    acted = self._pick(r, now)
+                if acted:
                     idle_since = now
                 else:
                     self.sleep[r] = now + self.tuning.nap
@@ -500,26 +625,49 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--rings", type=int, choices=(1, 2), default=1)
     ap.add_argument("--look", type=int, default=4)
     ap.add_argument("--endless", action="store_true", help="pallets never run out (a bound)")
+    ap.add_argument("--staged", action="store_true", help="start with setup already done")
+    ap.add_argument(
+        "--honest",
+        action="store_true",
+        help="no pretending: enclosed pallets run out like any other, and the file stops where the "
+        "solver can't go on. Valid against the real worklist, but not a complete run.",
+    )
     args = ap.parse_args(argv)
-    tuning = Tuning(rings=args.rings, look=args.look, endless=args.endless)
-    wl = staged(load_worklist(args.worklist), tuning)
+    tuning = Tuning(rings=args.rings, look=args.look, endless=args.endless, inner_endless=not args.honest)
+    wl = load_worklist(args.worklist)
+    if args.staged:
+        wl = staged(wl, tuning)
     solver = Solver(wl, tuning)
-    solver.solve()
-    wl = solver.referee_worklist()
+    stopped = ""
+    try:
+        solver.solve()
+    except RuntimeError as stuck:
+        if not args.honest:
+            raise
+        stopped = f" STOPPED EARLY ({stuck}): {solver.fulfilled} of {len(wl.orders)} orders"
+        solver.fleet.cutoff = solver.done_at
     args.out.mkdir(parents=True, exist_ok=True)
-    name = f"rings-{args.rings}{'_endless' if args.endless else ''}"
-    (args.out / f"{name}_worklist.txt").write_text(dump_worklist(wl))
+    name = f"rings-{args.rings}" + "".join(
+        f"_{flag}" for flag in ("endless", "staged", "honest") if getattr(args, flag)
+    )
+    told = solver.referee_worklist()
+    if told != load_worklist(args.worklist):
+        (args.out / f"{name}_worklist.txt").write_text(dump_worklist(told))
+        print(f"NOT the real worklist: score it against {args.out}/{name}_worklist.txt")
     (args.out / f"{name}_{solver.done_at}.txt").write_text(solver.fleet.solution_text())
-    moves = sum(1 for a in solver.fleet.done_actions() if a[2] == "move")
-    orders = len(wl.orders)
+    done = solver.fleet.done_actions()
+    moves = sum(1 for a in done if a[2] == "move")
+    orders = max(1, solver.fulfilled)
+    if solver.hauled:
+        print(f"setup: {solver.hauled} pallets hauled by timestep {solver.setup_done_at}")
     if solver.refilling:
         print(
             f"spares brought {solver.brought}, empties refilled {solver.taken}, refilled in place "
             f"{solver.direct}; enclosed pallets endless: {solver.tuning.inner_endless}"
         )
     print(
-        f"{solver.done_at} timesteps (setup not included); per order: {moves / orders:.1f} moves, "
-        f"{(solver.done_at * len(wl.robots) - len(solver.fleet.done_actions())) / orders:.1f} idle; "
+        f"{solver.done_at} timesteps{stopped}; per order: {moves / orders:.1f} moves, "
+        f"{(solver.done_at * len(wl.robots) - len(done)) / orders:.1f} idle; "
         f"{solver.fleet.searches} path searches -> {args.out}/{name}_{solver.done_at}.txt"
     )
     return 0
