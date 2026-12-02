@@ -30,6 +30,7 @@ reads the solution file alone and prints two numbers:
 | 3 | 45,691 | 32 | Plus the three-pallet runner and the order auction | commit `91f04bf` | 0 (same) |
 | 4 | 40,797 | 28 | Plus the row lean, cached fields and the first tuning search | commit `097ce9b` | 0 (same) |
 | 5 | 38,545 | 24 | A different layout: every lane one cell wide, four chimneys, all five robots picking and fetching their own refills | commit `e47f05f`, `FLEET_NARROW=1 python3 -m fleet --tuning '{"swaps": true, "seed": 3}'` | **165** (and 422 follows) |
+| 6 | 36,096 | 20 | Back to wide lanes (as in the 37,106 file below), with the fifth robot picking between refills, pickers that wait once for a busy standing cell, and a new strategy for setup | commit `8b48380`, `python3 -m fleet` with default settings | 0 (188 follows) |
 
 ### Notes on submission 5
 
@@ -37,13 +38,18 @@ reads the solution file alone and prints two numbers:
 - **It was not our best score at the time.** We held a 37,106 solution with wide lanes and no swaps (see below). sinback chose to upload this one because it is a genuinely different strategy, it improved on the leaderboard entry, and anyone replaying the submissions can see the change of approach. Uploaded 2026-12-01.
 - After it, the best score visible to us on the board was 37,175, at #22.
 
+### Notes on submission 6
+
+- **No head-on swaps.** It returns to two-cell lanes, where no two robots need to trade places. `fleet.measure` counts 188 follows and 0 swaps.
+- **What is new since the last wide-lane file:** setup is planned differently. Pallets that ride together on one haul are chosen by where their slots are, a side pallet is delivered by stepping into the empty slot beside its own, far rows are filled first, and the order of hauls was searched on setup length alone. Setup ends at timestep 1,794 instead of 2,218. See STORYTELLING, "Setup as its own problem".
+- Uploaded 2026-12-02. After it, sinback was #20; the scores visible above were 35,600 at #19 and 35,055 at #18. sinback noted that the board had moved since submission 5: other applicants are improving at about the same rate.
+
 "The planner couldn't produce them": until the `swaps` switch was added, a robot could only enter a cell that was empty both before and after its move, which rules out trading places. For the 37,106 solution, the newest built that way, the counter confirms it: 145 follows, 0 head-on swaps.
 
 ## Not uploaded, for reference
 
 | Score | What it was | Head-on swaps |
 |---|---|---|
-| 36,096 | Our best: as the 36,334 row, with a new strategy for setup. Pallets that ride together are chosen by where their slots are, a side pallet is delivered by stepping into the empty slot beside its own, far rows are filled first, and the order of hauls was searched on setup length alone: setup ends at timestep 1,794 instead of 2,218 (`python3 -m fleet`, default settings, branch `feat/multi-haul`) | 0 (188 follows) |
 | 36,334 | As the 36,533 row, plus a picker waits once for a robot standing on its next standing cell instead of skipping the stop (`python3 -m fleet`, default settings, branch `feat/tuned-36533`). Same strategy tuned further, so by our policy not worth an upload on its own | 0 (173 follows) |
 | 36,533 | Wide lanes, the fifth robot picks when nothing needs refilling, setup hauls of up to three pallets, tuned by search (`python3 -m fleet`, default settings, branch `feat/tuned-36533`) | 0 (179 follows) |
 | 37,106 | The same before multi-pallet setup hauls | 0 |

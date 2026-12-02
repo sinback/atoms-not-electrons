@@ -19,6 +19,7 @@ seriously. They trust numbers over reasoning.
 |---|---|
 | Branch | `feat/multi-haul` and `feat/tuned-36533` point at the same commit; work on either |
 | Best score | **36,096**, accepted by the referee, 0 head-on swaps (see "Banking" at the end) |
+| Leaderboard | Uploaded 2 December: **#20**. Above us then: 35,600 at #19 and 35,055 at #18 |
 | Run the solver | `PYTHONPATH=src python3 -m fleet` (about a minute; writes `solutions/lanes-2222_<score>.txt`) |
 | Check with the referee | `node vendor/ti-testbench/cli.mjs solutions/<file>` |
 | Checks before pushing | `ruff check . && ruff format --check .`, `python3 -m pytest --cov`, `vulture` |
@@ -144,6 +145,21 @@ These are untested ideas, listed so nobody has to rediscover them. sinback's own
 at the top of this list.
 
 - (sinback: add yours here)
+- **The lanes are not equal, and the auction doesn't know it.** Orders are fulfilled on the
+  top row, so a picker in a lower lane walks further to hand each order in. Measured on
+  the 36,096 file with `fleet.measure`, corridor timesteps per order are 6.7, 11.8, 17.6
+  and 23.6 for lanes 1 to 4, and the whole order takes 145.5, 151.7, 161.9 and 161.0. The
+  pickers did 235, 226, 211 and 212 orders. So an order costs about 16 timesteps more in
+  lane 4 than in lane 1, and that cost is the same whatever the order holds, while the
+  picking and walking inside the lane grow with the order's size. Two things follow that
+  nobody has tried: give the lower lanes the *larger* orders, so the fixed walk is paid
+  fewer times; and let robot 4 do its picking in the top lanes. Both are bounded by simple
+  arithmetic before building: about 420 orders pay an extra 5 to 17 timesteps each.
+- **Two applicants are a thousand timesteps ahead** (35,055 and 35,600 against our 36,096).
+  That is more than any ceiling we have measured for the current design: perfect refills
+  are worth about 3%, removing all in-lane conflicts 1.2%, order luck 1 to 3%. So they are
+  probably doing something structurally different, or searching far longer. Worth an hour
+  of fresh thinking about what a 3% better *design* looks like before tuning this one.
 - How good is the best ordering we could ever find? A bound is needed before building:
   for example, the best of several hundred seeds, or an auction that is allowed to peek
   at the true cost by simulating each candidate order before choosing.
