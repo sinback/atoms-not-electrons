@@ -53,26 +53,35 @@ cheapest" and "this robot waits 8 timesteps". A nudge must change the solver's
 
 ## How long to run it
 
-From the lanes solver, already tuned, on four cores (a tail re-run takes about 10 seconds):
+Longer than it first looks, and in rounds. From the lanes solver, already tuned, on four
+cores (a tail re-run takes about 10 seconds), four rounds of six minutes:
 
-| Elapsed | Best | Tails tried | Kept |
+| Round | Best | Tails tried | Kept |
 |---|---|---|---|
-| 0 | 36,096 | | |
-| 9 minutes | 36,074 | 234 | 5 |
-| 18 minutes | 36,010 | 451 | 9 |
-| 27 minutes | 36,010 | 672 | 9 |
+| start | 36,096 | | |
+| 1 | 36,051 | 146 | 3 |
+| 2 | 36,013 | 130 | 1 |
+| 3 | 36,000 | 156 | 1 |
+| 4 | 35,985 | 139 | 4 |
+
+It had not flattened after 24 minutes: the last round kept the most. Each round starts every
+worker from the best plan so far, so nudges accumulate (the final plan has four), and a
+later nudge can only be found once the earlier ones are in place.
 
 Recommendations:
 
-- **Polishing a result to submit: 15 to 20 minutes in two rounds.** Stop after a round that
-  keeps nothing; it has run dry.
-- **A quick look at how much slack a design has: 5 minutes.** It finds roughly a quarter of
-  what a long run finds.
+- **Polishing a result to submit: 30 minutes or more, in rounds of five to ten minutes.**
+  Stop after two rounds in a row that keep nothing.
+- **A quick look at how much slack a design has: one six-minute round.** Here it found about
+  40% of what four rounds found.
 - **A new, untuned design: expect it to pay for longer**, and run it early. The lanes run
-  had already been through a tuning search, so little was left. Scale the times by how long
-  one run of your solver takes.
-- **Use rounds.** Each round starts every worker from the best plan so far.
-  `python3 -m fleet.improve --minutes 20 --rounds 2`.
+  had already been through a tuning search. Scale the times by how long one run of your
+  solver takes.
+- **Always use rounds.** A single long round cannot stack nudges from different workers.
+  `python3 -m fleet.improve --minutes 30 --rounds 5`. It resumes from the plan in `--out`.
+- An earlier version of this memo said 15 to 20 minutes and "it runs dry". That came from a
+  run made before the plan bookkeeping was fixed (see below), in which rounds could not build
+  on each other properly.
 
 ## Checking a result (do both, every time)
 

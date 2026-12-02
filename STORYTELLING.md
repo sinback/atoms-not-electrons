@@ -142,7 +142,7 @@ Branch coverage went from 89% to 100%. We set the threshold at 95%, not 100%. It
 
 ---
 
-## Milestone 6: five robots, four lanes, and a climb from 52,986 to 36,096
+## Milestone 6: five robots, four lanes, and a climb from 52,986 to 35,985
 
 This entry covers two days of work on the multi-robot solver in `fleet/`. It is long on purpose: the reasoning changed several times, and the numbers are what changed it.
 
@@ -573,6 +573,38 @@ Each timestep of toll costs about 100 of score, and the idea breaks even at abou
 | Plus docking from the gap | +823, then +601 after a fix |
 
 Two causes we could measure. The layout: spreading the two busiest SKUs either side of an empty slot costs the pickers about 2 timesteps per order along the lane and 1 in row switches. And the order of the trip: the first version returned the gap pallets last, so SKUs 0, 1, 2 and 4 were away for 108 timesteps per refill instead of 83; returning them first recovered about 220 of the loss but not the rest. The bound never saw either cost, because in the bound the pallets never moved and the stop was nowhere in particular. A bound that leaves out the geometry is a bound on the idea, not on any build of it.
+
+### Going back instead of starting over: checkpoint search (35,985)
+
+Every search we had run changed something global, a seed or a weight, and ran the whole thing again from timestep 0. sinback asked whether there was a smarter way to re-plan. A research agent read our planner and the multi-robot path-finding literature and came back with one recommendation: large neighbourhood search (keep a whole valid plan, destroy part of it, repair that part, keep the result if it is better; MAPF-LNS, Li et al., IJCAI 2021), in the form that fits a planner like ours. Removing one chain from the middle of a plan is hopeless, because every later decision was made around it. So the part to destroy is "everything after timestep t": save the solver's whole state every 500 timesteps, go back to one of those checkpoints, make one decision differently, re-run only the rest with the planner we already have, and keep the new ending if it finishes sooner.
+
+`fleet/checkpoint.py` is that search, and it knows nothing about lanes: a solver takes part by providing eight small things (a clock, advance, finished, score, snapshot, restore, nudge, solution text). sinback asked for that separation because another agent is designing a different layout. For the lanes solver the work was moving the clock out of a local variable so `solve()` can stop and resume, snapshots of the solver and the bookings table (0.05 seconds each), and four kinds of nudge: a robot waits a few timesteps, the next order handed out is the second or third cheapest, refills count as due sooner or later for a while, and the sidestep choices are reseeded.
+
+Four rounds of six minutes on four cores took the 36,096 run to **35,985**: 571 tails tried, 9 kept. The plan is four decisions, all after timestep 32,000: three times "hand out the second-cheapest order", once "refill a little sooner for a while". That is where the seed study had said the slack was, in the ragged finish, and where our two hand-written fixes for it had both lost. The file is accepted by the referee, has no head-on swaps, and is what `python3 -m fleet` now writes by default.
+
+Two bugs, both caught by checking a result two ways (replay the plan from scratch and compare the file byte for byte; give the file to the referee):
+
+- Restoring a checkpoint cut the action list back to its saved length. After an abandoned attempt, that left part of the abandoned attempt in place, and the referee rejected the file: a robot with two actions in one timestep. A snapshot must share nothing that changes later.
+- A plan saved after several rounds replayed to the same score and a different file. Nudges a run is *built with* stay scheduled inside every snapshot, so going back past one does not undo it; the plan was dropping them as if it did. Our first long run, and our first advice on how long to search, came from that version and understated what rounds can do.
+
+The full-run test now reaches its pinned score the hard way: stop, save, run on, abandon that, go back, finish.
+
+### The lanes design's ceiling
+
+sinback's closing question for this design: how good could it ever have been? We have three rungs, each a doctored run of the real solver or arithmetic on measured numbers.
+
+| | Score | What it assumes |
+|---|---|---|
+| Where we finished | 35,985 | The best run. The mean over seeds, which the two bounds below should be compared with, is about 36,500 |
+| Refill trips with no handling inside the shelf | 34,413 | The bus-stop bound: any three low pallets dock at once at the row end, and the pickers' share of the work is free |
+| The least refilling the worklist allows | about 32,800 | The 212 refills that demand forces, three to a trip, each trip only the journey to the bottom row and back with six dockings, added to the row below |
+| No refilling at all | 31,919 | Pallets that never run out. Identical on every seed |
+| No refilling and no setup | about 30,100 | The same, less the 1,794 timesteps of setup |
+| Any design at all | 13,102 | 65,506 picks and fulfills shared among five robots, with no walking |
+
+So the honest ceiling for these four lanes is about **32,800**, and nothing short of removing refilling from the problem gets a lanes solver under 31,900. We finished about 10% above that ceiling. Of the gap, more than half is refill handling inside the shelf, which we bounded and could not build our way into (the gap experiment lost 600, though PR 36 later showed that such changes look worse than they are until the refill thresholds are retuned, and we did not retune). The rest is refill trips that cannot be avoided.
+
+What the ceiling says about the design is plainer than what it says about our work. With endless stock the five robots still spend 140 to 158 timesteps on an order, 64 of them picking and 74 to 91 walking. Each order has 36.7 different SKUs spread along a 54-cell lane, so each order is a full sweep plus the trip to the fulfillment row, and the lower the lane the longer that trip. A lanes solver cannot walk less than that. The best score on the leaderboard is about 25,000, which leaves 59 robot-timesteps per order for everything that is not a pick. Nobody gets there by sweeping a lane per order. That is why the next attempt throws the lanes out ("a comb instead of lanes", below).
 
 ### Checked against numbers we already had: placing SKUs that go together
 
