@@ -31,6 +31,7 @@ re-gripped from below (see docs/design/docking-geometry.md), and pushed up into 
 
 from __future__ import annotations
 
+import copy
 import json
 import math
 import os
@@ -140,6 +141,9 @@ class Tuning:
     top_first: float = SETUP_PLAN["top_first"]
     # gap: leave one slot empty near the busy end of each row, with the two busiest pallets
     # beside it, so the refiller can dock both by stepping into the gap (see Solver._gap)
+    # Single decisions to make differently, as (timestep, nudge) pairs in time order; see
+    # Solver.apply. Found by fleet.improve, which re-runs only the tail of a run after each one.
+    nudges: tuple = ()
     gap: bool = False
     gap_dock: bool = True  # for comparison: the gap layout, but pallets gripped the old way
     # step_in: deliver a side pallet by stepping into the empty slot beside its own
@@ -291,6 +295,13 @@ class Solver:
         self.planned: dict[int, int] = {}  # picks added to the chain being built, not yet committed
         self.sleep = [0] * len(wl.robots)
         self.refills = 0
+        # The clock, kept here and not in `solve`, so a run can stop and be resumed (or be
+        # restored from a snapshot and resumed): see fleet/checkpoint.py.
+        self.now = 0
+        self.idle_since = 0
+        self.schedule = [(int(t), tuple(nudge)) for t, nudge in tuning.nudges]  # nudges still to come
+        self.order_rank = 0  # the next auction hands out its (1 + this)-th cheapest order, once
+        self.urgent_scale, self.urgent_until = 1.0, 0  # refills are due sooner (or later) until then
         # Analysis only (fleet/analysis/): set to a list to record every stop a picker skips, as
         # (timestep, robot, pallet, reason) with reason "empty", "away" or "booked". Recording
         # never changes what the solver does.
@@ -631,9 +642,21 @@ class Solver:
         Ties go to the earlier order in the file.
         """
         about_to_go = self._claimed()
+        passed_over: set[int] = set()
+        if self.order_rank:  # a nudge: the winner is found, set aside, and the auction held again
+            rank, self.order_rank = self.order_rank, 0
+            for _ in range(rank):
+                winner = self._cheapest(lane, side, about_to_go, passed_over)
+                if winner is not None and len(passed_over) + 1 < len(self.unassigned):
+                    passed_over.add(winner)
+        return self._cheapest(lane, side, about_to_go, passed_over)
+
+    def _cheapest(self, lane: int, side: str, about_to_go: set[int], passed_over: set[int]) -> int | None:
         tuning = self.tuning
         best, best_cost = None, 0.0
         for order in self.unassigned:
+            if order in passed_over:
+                continue
             cost = self.rng.random() * tuning.jitter if tuning.jitter else 0.0
             for sku, n in self.items[order]:
                 pallet = self.wall_pallet.get(sku)
@@ -922,6 +945,7 @@ class Solver:
         """
         best, best_left = None, 0.0
         claimed = self._claimed()
+        scale = self.urgent_scale if self.now < self.urgent_until else 1.0
 
         def taken(p: int) -> bool:
             """Some other trip has this pallet, or one that would have to be set aside to reach it."""
@@ -938,7 +962,11 @@ class Solver:
             if self.stock[p] >= still_needed:
                 continue  # enough for the rest of the run
             left = self.stock[p] / rate  # the fraction of the whole run this stock lasts
-            if left < self.tuning.urgent * margin and (best is None or left < best_left) and not taken(p):
+            if (
+                left < self.tuning.urgent * margin * scale
+                and (best is None or left < best_left)
+                and not taken(p)
+            ):
                 best, best_left = p, left
         return best
 
@@ -1274,13 +1302,24 @@ class Solver:
 
     # -- the clock -------------------------------------------------------------------
 
-    def solve(self, setup_only: bool = False, give_up_at: int = MAX_TIMESTEPS) -> Fleet:
-        """Run to completion. Raises RuntimeError if stuck, or if still going at `give_up_at`."""
+    def solve(
+        self, setup_only: bool = False, give_up_at: int = MAX_TIMESTEPS, until: int | None = None
+    ) -> Fleet:
+        """Run to completion. Raises RuntimeError if stuck, or if still going at `give_up_at`.
+
+        With `until`, stop as soon as the clock reaches that timestep, before anything is
+        planned at it. Calling `solve` again carries on from there, exactly as if it had not
+        stopped.
+        """
         f = self.fleet
         robots = range(len(self.wl.robots))
-        now = 0
-        idle_since = 0
+        now, idle_since = self.now, self.idle_since
         while self.fulfilled < len(self.wl.orders) and not (setup_only and not self.jobs):
+            self.now, self.idle_since = now, idle_since
+            while self.schedule and self.schedule[0][0] <= now:
+                self.apply(self.schedule.pop(0)[1])
+            if until is not None and now >= until:
+                return f
             acted = False
             for r in robots:
                 if f.free_at[r] > now or self.sleep[r] > now:
@@ -1325,9 +1364,75 @@ class Solver:
                     flush=True,
                 )
             now = max(now + 1, min(max(f.free_at[r], self.sleep[r]) for r in robots))
+        self.now, self.idle_since = now, idle_since
         if not setup_only:
-            f.actions = [a for a in f.actions if a[0] < self.done_at]
+            f.cutoff = self.done_at
         return f
+
+    # -- checkpoints and nudges (the contract in fleet/checkpoint.py) --------------------
+
+    def finished(self) -> bool:
+        return self.fulfilled == len(self.wl.orders)
+
+    def score(self) -> int:
+        return self.done_at
+
+    def solution_text(self) -> str:
+        return self.fleet.solution_text()
+
+    def advance(self, until: int | None = None, give_up_at: int = MAX_TIMESTEPS) -> bool:
+        """Run on to timestep `until` (None: to the end). False if the run got stuck or ran too long."""
+        try:
+            self.solve(give_up_at=give_up_at, until=until)
+        except RuntimeError:
+            return False
+        return True
+
+    def snapshot(self) -> tuple[dict, dict]:
+        """This moment, to come back to with `restore`. The worklist and tuning are shared, not copied."""
+        state = {k: v for k, v in self.__dict__.items() if k not in ("wl", "tuning", "fleet")}
+        return copy.deepcopy(state), self.fleet.snapshot(self.now)
+
+    def restore(self, snapshot: tuple[dict, dict]) -> None:
+        state, fleet = snapshot
+        self.__dict__.update(copy.deepcopy(state))
+        self.fleet.restore(fleet)
+
+    def nudge(self, rng: random.Random) -> tuple:
+        """Make one decision differently from here on, chosen at random. Returns it, for `apply`."""
+        kind = rng.choice(["nap", "nap", "rank", "rank", "urgent", "reseed"])
+        if kind == "nap":
+            choice = ("nap", rng.randrange(len(self.wl.robots)), rng.choice([1, 2, 3, 5, 8, 13]))
+        elif kind == "rank":
+            choice = ("rank", rng.choice([1, 1, 2, 3]))
+        elif kind == "urgent":
+            choice = ("urgent", rng.choice([0.5, 0.7, 1.5, 2.0]), rng.choice([100, 300, 1000]))
+        else:
+            choice = ("reseed", rng.randrange(1_000_000))
+        self.apply(choice)
+        return choice
+
+    def apply(self, nudge: tuple) -> None:
+        """One decision made differently:
+
+        - ("nap", robot, n): that robot does nothing for n timesteps once it is next free;
+        - ("rank", k): the next auction hands out its (k+1)-th cheapest order, not its cheapest;
+        - ("urgent", scale, n): for n timesteps a refill counts as due at `scale` times the usual
+          threshold (above 1: refill sooner; below 1: later);
+        - ("reseed", n): the random choices made when a robot sidesteps start from seed n.
+        """
+        kind, *numbers = nudge
+        if kind == "nap":
+            robot, n = numbers
+            self.sleep[robot] = max(self.now, self.fleet.free_at[robot], self.sleep[robot]) + n
+        elif kind == "rank":
+            self.order_rank = int(numbers[0])
+        elif kind == "urgent":
+            self.urgent_scale, self.urgent_until = float(numbers[0]), self.now + int(numbers[1])
+        elif kind == "reseed":
+            self.rng = random.Random(int(numbers[0]))
+        else:
+            raise ValueError(f"unknown nudge {nudge!r}")
 
 
 def solve(wl: Worklist, tuning: Tuning = DEFAULT) -> Solver:
