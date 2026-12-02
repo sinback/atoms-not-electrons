@@ -123,6 +123,8 @@ class Tuning:
     # One number per pallet, added to its distance when a robot chooses what to haul next in setup
     # (lower goes sooner). Empty means no nudging. Found by fleet.setup_search.
     haul_keys: tuple[float, ...] = ()
+    step_prefer: float = 0.0  # extra cost of a rider that could not be delivered by stepping in
+    step_in: bool = False  # in setup, deliver a side pallet by stepping into the empty slot beside its own
     haul_extra: int = 2  # setup: how many more pallets (0 to 2) a robot takes along on one haul
     self_refill: bool = True  # narrow lanes: a picker facing an empty pallet refills it itself
     burst: int = 0  # a picker books at most this many picks at once (0 = a whole stop), so others can pass
@@ -455,6 +457,10 @@ class Solver:
                 """How far out of the way pallet q is: to fetch it, and (weighted) to deliver it."""
                 (qx, qy), (tx, ty) = f.pallet_cell[q], self.slot[q]
                 nudge = self.tuning.haul_keys[q] if self.tuning.haul_keys else 0.0
+                # It will hang on the robot's side away from its rack aisle. If the slot on the
+                # robot's side of its own is already filled, it can't be delivered by stepping in.
+                if self.tuning.step_in and resting((tx + self._aisle(q), ty)):
+                    nudge += self.tuning.step_prefer
                 return abs(qx - hx) + abs(qy - hy) + match * (abs(tx - fx) + abs(ty - fy)) + nudge
 
             near = sorted(self.jobs, key=cost)
@@ -493,11 +499,23 @@ class Solver:
             for i, q in enumerate(extras):
                 tx, ty = self.slot[q]
                 dx = chain.side_of(q)[0]
+                last = i == len(extras) - 1
+                if self.tuning.step_in and not resting((tx - dx, ty)):
+                    # The slot beside q's is still empty: step up into it, and q, on the robot's
+                    # side, is in its own slot. No setting down and walking round.
+                    before = chain.snapshot()
+                    try:
+                        chain.walk_to((tx - dx, ty), stay=1, limit=12000)
+                        chain.leave_here(q)
+                        chain.walk_to((tx - dx, ty + 1), forever=last)
+                        continue
+                    except NoPlan:
+                        chain.restore(before)
                 chain.walk_to((tx - dx, ty + 1), stay=1, limit=12000)  # set it down below its slot
                 chain.undock(q)
                 chain.walk_to((tx, ty + 2), stay=1)  # walk round to its south
                 chain.dock(q)
-                chain.walk_to((tx, ty + 1), stay=1, forever=i == len(extras) - 1, limit=12000)
+                chain.walk_to((tx, ty + 1), stay=1, forever=last, limit=12000)
                 chain.leave_here(q)
             chain.commit()
         except NoPlan:
