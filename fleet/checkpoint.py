@@ -102,6 +102,10 @@ def improve(
         raise RuntimeError("the starting run did not finish")
     saved = [(t, snap) for t, snap in saved if t >= not_before]
     best = Result(solver.score(), list(plan), solution=solver.solution_text())
+    # Nudges the solver was built with stay scheduled inside it, and so inside every snapshot:
+    # going back to before one does not undo it. Nudges made here are made on the spot, so going
+    # back to before one does undo it. The plan must keep the first kind and drop the second.
+    made: Plan = []
     while time.time() < deadline and saved:
         # The later of two random checkpoints: late ones are cheaper to try, early ones can gain more.
         index = max(rng.randrange(len(saved)), rng.randrange(len(saved)))
@@ -117,7 +121,8 @@ def improve(
         if tail is None or solver.score() >= best.score:
             continue
         best.score, best.solution = solver.score(), solver.solution_text()
-        best.plan = [*((t, n) for t, n in best.plan if t < moment), (moment, nudge)]
+        made = [*((t, n) for t, n in made if t < moment), (moment, nudge)]
+        best.plan = sorted([*plan, *made], key=lambda entry: entry[0])  # stable: scheduled ones first
         best.accepted += 1
         best.history.append((best.trials, moment, best.score))
         saved = [*saved[: index + 1], *tail]
