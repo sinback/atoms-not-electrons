@@ -158,6 +158,26 @@ class Tuning:
     quick_stops: bool = True  # a picker may stop on a cell booked for later, if it books its way off again
     floater: bool = True  # the runner takes orders itself when nothing needs refilling
     float_margin: float = 0.595  # ...meaning nothing would become urgent even at this multiple of `urgent`
+    # Experiment only (see EXPERIMENT_ONLY): the row the planner treats as the refill row.
+    # Raising it shortens every refill trip's drive, to bound what fewer or shorter drives could win.
+    refill_y: int = BOTTOM
+
+
+# Tuning fields that build a pretend world: any value but the default bends the rules, so the
+# run's score bounds an idea and its actions are not a legal solution. `Fleet.solution_text`
+# refuses to write one, `python3 -m fleet` refuses to start, summaries say so, and
+# tests/test_fleet.py fails if `fleet.search` is ever allowed to vary one of them.
+EXPERIMENT_ONLY = ("refill_y",)
+
+
+def pretend(tuning: Tuning) -> str:
+    """The experiment-only settings this tuning changes, e.g. 'refill_y=20'. Empty for a real run."""
+    default = Tuning()
+    return ", ".join(
+        f"{name}={getattr(tuning, name)}"
+        for name in EXPERIMENT_ONLY
+        if getattr(tuning, name) != getattr(default, name)
+    )
 
 
 # Staged pallets wait in these rows, each with a free cell to its south: the middle cross-aisle
@@ -263,6 +283,7 @@ class Solver:
             pallet_cell=[tuple(p.position) for p in wl.pallets],
         )
         self.fleet.allow_swaps = tuning.swaps
+        self.fleet.not_a_solution = pretend(tuning)
         self.sku = [p.sku for p in wl.pallets]
         self.cap = [wl.sku_capacities[p.sku] for p in wl.pallets]
         self.stock = list(self.cap)  # what's left after every committed pick
@@ -1041,7 +1062,7 @@ class Solver:
         if not trip.refilled:
             chain = Chain(f, robot, now)
             try:
-                chain.walk([(x, BOTTOM) for x in range(WIDTH)], forever=True, limit=12000)
+                chain.walk([(x, self.tuning.refill_y) for x in range(WIDTH)], forever=True, limit=12000)
                 chain.commit()
             except NoPlan:
                 return False
@@ -1092,7 +1113,7 @@ class Solver:
             chain.dock(pallet)
             docked_at = chain.t - 1
             if last:
-                chain.walk([(x, BOTTOM) for x in range(WIDTH)], forever=True, limit=12000)
+                chain.walk([(x, self.tuning.refill_y) for x in range(WIDTH)], forever=True, limit=12000)
             elif gap or stays_north:
                 pass  # already on the side it will travel on
             else:
@@ -1244,7 +1265,7 @@ class Solver:
         sx, sy = self.slot[pallet]
         still_needed = self.remaining[self.sku[pallet]] * self.share[pallet] * self.tuning.enough
         refill = self.stock[pallet] < min(still_needed, 0.6 * self.cap[pallet])
-        row = BOTTOM if refill else PARK_Y + 1
+        row = self.tuning.refill_y if refill else PARK_Y + 1
         chain = Chain(f, robot, now)
         try:
             chain.walk_to((sx, sy + 1), stay=2)

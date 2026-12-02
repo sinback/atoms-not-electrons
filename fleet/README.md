@@ -52,6 +52,13 @@ PYTHONPATH=src python3 -m fleet.measure solutions/fleet_lanes.txt
 
 prints, per order and per lane, how many timesteps the pickers spend picking, crossing the lane, switching between the lane's two rows, in the corridors, backtracking and idle. It reads only the solution file. Use it to check whether a change did what it was meant to.
 
+Two more, for refilling and for layout ideas:
+
+- `python3 -m fleet.analysis.refill_floor [--tuning JSON]` runs the solver and splits each refill trip's carrying time into the open floor (the only part a depot or a fourth pallet could save) and the shelf, grouped by the row the trip served.
+- `python3 -m fleet.analysis.orders_within` counts the orders a lane stocked with only some SKUs could complete on its own.
+
+**Pretend worlds.** `Tuning.refill_y` moves the refill row nearer the shelf to bound ideas that shorten refill drives (see STORYTELLING, "a refill depot, a pretend refill row"). It is listed in `lanes.EXPERIMENT_ONLY`: such a run is not a legal solution, so `Fleet.solution_text` refuses to write one, `python3 -m fleet` refuses to start, `fleet.analysis.paired` labels its scores, and a test fails if `fleet.search` is ever allowed to vary it. Compare pretend worlds with `fleet.analysis.paired`.
+
 ## Known weaknesses (the next rungs)
 
 - **Pickers walk about 88 moves per order,** against 65 picks (measured with `fleet.measure`): 52 crossing the lane, 14 switching between its two rows, 15 in the corridors and 7 backtracking. Walking is the largest cost.

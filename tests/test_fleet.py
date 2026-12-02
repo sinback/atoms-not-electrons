@@ -9,9 +9,16 @@ from __future__ import annotations
 
 import json
 import subprocess
+from dataclasses import fields
 from pathlib import Path
 
-from fleet.lanes import ROW_Y, SETUP_PLAN, SHELF_X, Solver
+import pytest
+
+from fleet.__main__ import main as fleet_main
+from fleet.analysis.paired import marker
+from fleet.core import HEIGHT, NotASolution
+from fleet.lanes import EXPERIMENT_ONLY, ROW_Y, SETUP_PLAN, SHELF_X, Solver, Tuning, pretend
+from fleet.search import MOVES
 from warehouse import load_worklist
 
 REPO = Path(__file__).resolve().parent.parent
@@ -70,3 +77,38 @@ def test_the_full_run_scores_what_we_claim(tmp_path: Path) -> None:
     # The refill log (for fleet.analysis) records every refill and every completed trip.
     assert len(solver.refill_log) == solver.refills
     assert len({r.trip for r in solver.refill_log}) == solver.trip_count
+
+
+# -- experiment-only settings (lanes.EXPERIMENT_ONLY) can never become a solution or a tuning --
+
+
+def test_the_real_refill_row_is_the_default():
+    assert Tuning().refill_y == HEIGHT - 1
+    assert pretend(Tuning()) == ""
+
+
+def test_a_pretend_run_has_no_solution_text():
+    solver = Solver(load_worklist(REPO / "worklists/BIG_ORDER.txt"), Tuning(refill_y=20))
+    with pytest.raises(NotASolution, match="refill_y=20"):
+        solver.fleet.solution_text()
+    with pytest.raises(NotASolution):
+        solver.solution_text()
+
+
+def test_fleet_refuses_to_write_a_pretend_run(tmp_path, capsys):
+    out = tmp_path / "pretend.txt"
+    assert fleet_main([str(out), "--tuning", '{"refill_y": 20}']) == 2
+    assert not out.exists()
+    assert "refill_y=20 is experiment-only" in capsys.readouterr().err
+
+
+def test_no_search_can_vary_an_experiment_only_field():
+    names = {f.name for f in fields(Tuning)}
+    for name in EXPERIMENT_ONLY:
+        assert name in names
+        assert name not in MOVES, f"fleet.search must never vary {name}: its runs are not legal solutions"
+
+
+def test_a_pretend_score_is_labelled_as_one():
+    assert "PRETEND WORLD, refill_y=20" in marker('{"refill_y": 20}')
+    assert marker('{"urgent": 0.01}') == ""

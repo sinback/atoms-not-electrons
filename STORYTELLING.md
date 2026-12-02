@@ -694,6 +694,55 @@ What we'd pass on:
 
 **A day later: two rings.** Told that the best score on the board is about 25,000, sinback asked for a layout with a lower ceiling still. The comb's U was wide, and every order paid for the width twice. Two corridors three cells apart make a ring that one lap of which is one order; two such rings share a middle column that holds the single-pallet SKUs. Same toy, same doctoring, referee-checked: **25,687**, or 25,354 when a free robot chooses among the next four orders. Only 175 pallets stand, and the 65 spares are full pallets that save 65 trips to the bottom row. What the toy does badly here is refilling (its crude rule digs out 150 pallets where a count from the order list says about 35 are needed), so that is where a real build has to be careful. Details are at the end of [`docs/analysis/04-comb-bound.md`](docs/analysis/04-comb-bound.md).
 
+## Interlude: a refill depot, a pretend refill row, and a tuning fitted to long trips
+
+**Prompt (sinback):** carrying four pallets per refill trip had been tried and found clumsy, because the fourth has to be manoeuvred round at the bottom row. What if pallets that need a refill but aren't needed yet were taken down early, left at a depot on the open floor, and picked up as a fourth on a later trip? And would 3- or 4-cell lanes make the geometry easier? sinback doubted it would pay, and asked for a ceiling before any build, because another agent may work on a different side of refilling.
+
+**What the idea can and can't save.** A robot with four pallets is three cells by three, so it only fits on the open floor below the shelf (y ≥ 13). Inside a two-cell lane a robot with three is already as big as the lane. So a depot or a fourth pallet can only cut the *floor* part of a trip: the drive from the bottom of the shelf to y=39 and back. Pulling each pallet out of its lane and putting it back costs the same however many ride together. `fleet/analysis/refill_floor.py` splits every trip of the default run (36,096; 269 refills in 117 trips) that way:
+
+| Trip served | Trips | Pallets | Floor steps per trip | Shelf steps per trip |
+|---|---|---|---|---|
+| row 0 | 31 | 31 | 54.8 | 39.5 |
+| row 2 | 29 | 84 | 53.0 | 73.9 |
+| rows 1 / 3 | 20 / 20 | 60 / 58 | 53.0 | 91.3 / 68.0 |
+| row 4 (handled from the floor) | 11 | 30 | 88.5 | 0 |
+| wall | 6 | 6 | 53.0 | 25.3 |
+| all | 117 | 269 | 56.8 | 57.3 |
+
+Floor driving is about 6,650 robot-timesteps in all. The surprise: 37 of the 117 trips carry one pallet (row 0 and the wall pallets, which never take companions). Arithmetic said more than half of what a fourth pallet could save comes from simply batching those single trips, which needs no fourth pallet.
+
+**Wider lanes: ruled out on arithmetic.** In a 3-cell lane a picker needs two moves to switch rows, not one. At 14.1 switches per order and about 230 orders per picker, that is roughly +3,000 on the score, more than the whole floor-driving pool. A 4-cell lane is worse. We didn't run it.
+
+**The pretend refill row.** The analogy that made it click: before designing a carpool to the grocery store, ask how much time you'd save if the store moved next door. `Tuning.refill_y` (default 39) makes the planner refill at a row nearer the shelf. Everything else stays real. The solutions it writes are not legal, and only the solver's own score is read. That bounds every "fewer or shorter floor drives" idea at once. Sixteen paired seeds (100–115, `fleet.analysis.paired`), in clock timesteps:
+
+| Refill row | Drive per trip, about | Mean | Change |
+|---|---|---|---|
+| y=39 (real) | 53 | 36,410 | |
+| y=30 | 35 | 35,927 | −484 (±74), 16 of 16 better |
+| y=20 | 15 | 35,716 | −695 (±72), 16 of 16 better |
+
+**The curve bent, and most of the bend was ours.** Shortening the drive saves robot time in a straight line, so −484 at y=30 predicted about −1,025 at y=20, not −695. Two explanations mattered for the other refill agent. If freed time is worth less the more of it robot 4 has, refill ideas share one shrinking pool and don't add up. If instead the tuning still assumed long trips, the bend is an artifact. We tested the second: a grid of `urgent` × `companion_below` at y=20 on 8 seeds (200–207), then the three best settings on 16 fresh seeds at both y=20 and y=39:
+
+| Setting | At y=20 | At y=39 |
+|---|---|---|
+| `urgent` 0.0162, `companion_below` 0.65 | −485 (±50), 16 of 16 | +380 (±74), 2 of 16 |
+| `urgent` 0.0162, `companion_below` 0.25 | −449 (±28), 16 of 16 | +317 (±74), 2 of 16 |
+| `urgent` 0.0108 | −374 (±50), 15 of 16 | +739 (±68), 0 of 16 |
+
+The same settings win at short trips and lose at real ones, so the default tuning is fitted to the long drive. That is no upload for the real solver. Every winner starts refills later, which makes sense when a pallet comes back sooner. Retuned, the pretend row at y=20 is worth about **−1,180**, already past the straight-line prediction. We didn't retune y=30, so whether any real bend remains is open.
+
+**What we did not build or measure.** The depot itself, and "ghost seats" (refill extra pallets from any row for free, to bound the depot more tightly than the pretend row does). sinback stopped here: another agent is testing whether the lanes design itself can be beaten (the comb, above), and this layout looks close to its ceiling.
+
+**Three tangents along the way, checked and closed.**
+
+- *A small fifth lane for robot 4,* sized to its tenth of the orders. A robot can only fulfill a whole order, and orders are wide (36.7 SKUs on average, never fewer than 18). `fleet/analysis/orders_within.py`: a lane stocked with the top 45 or 60 SKUs completes no order on its own, the top 75 completes 22, and the top 90 completes 164. A lane able to carry robot 4's share is a full lane, and there are no spare pallets to stock it. The prize it chased, robot 4 never colliding with a lane's owner, is capped by the measured ceiling for in-lane conflicts, about 430.
+- *Robots taking breaks when floating would hurt more than help.* That fits the same 430 ceiling. "Wait once" already showed a short wait can win, but there is little left to win.
+- *Two-pallet SKUs on the walls,* where every lane passes. The walls have six slots that every lane passes, and five are taken. There are 50 two-pallet SKUs. Shorter two-pallet rows wouldn't shorten the lanes either: the three-pallet rows lean left (columns 3–47) and the two-pallet rows lean right (7–56), so every lane spans 3–56 whatever their lengths.
+
+**What it means for the bus stop above.** Its bound (about 2,100) and the gap build that lost were both measured with today's tuning, which this result says is fitted to long trips. A bus stop also makes trips quicker, so its bound is probably understated too, and part of the gap build's loss may be the trigger rather than the layout. We haven't measured either; the cheap check is the same `urgent` grid.
+
+**Lessons.** A ceiling measured with a tuning fitted to the old design understates the ceiling, here by more than 40%. Judge a refill change with `urgent` retuned, or it will look worse than it is. And "the gain bends" is a claim about the instrument until the instrument has been retuned. The tools: `Tuning.refill_y` (experiment only), `fleet/analysis/refill_floor.py`, `fleet/analysis/orders_within.py`, and `fleet.analysis.paired` with `--first-seed` for the fresh seeds.
+
 ## Interlude: the comb is set aside; one ring and two rings are next
 
 A second question from sinback, whether fewer pallets could stand, had a short answer: 100 is the floor (every SKU is in at least 167 orders, so one copy of each must always be reachable), and a single ring stands exactly that. Its first toy score, 33,820, was the toy starving for resting cells. With spare cells it is 26,284 with 100 pallets standing, against 25,354 for two rings with 175. The comb was a useful step, since it is where the one-way rule, the resting cells and "width is walking" were learned, but it bounds 1,000 to 2,000 worse than either ring and stands more pallets, so we are not building it. One ring and two rings both stay in the running: one stands fewer pallets and leaves 140 full spares to swap in, two wait less. We don't expect to know which is better until both have real refilling.
