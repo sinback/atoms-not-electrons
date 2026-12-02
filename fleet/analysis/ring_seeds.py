@@ -30,7 +30,7 @@ def one(job: tuple[str, int, bool]) -> tuple[str, int, int | None]:
         solver.solve()
     except RuntimeError:
         return setting, seed, None
-    return setting, seed, solver.done_at
+    return setting, seed, solver.score()
 
 
 def main() -> None:
