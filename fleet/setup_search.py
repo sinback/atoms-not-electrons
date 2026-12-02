@@ -32,6 +32,7 @@ SAVED = (
     "step_in",
     "step_prefer",
     "top_first",
+    "sides_first",
     "haul_keys",
 )  # the settings a setup plan consists of
 
@@ -57,6 +58,8 @@ def mutate(tuning: Tuning, pallets: int, rng: random.Random) -> Tuning:
         changes["step_prefer"] = max(0.0, tuning.step_prefer + rng.choice([-2.0, -1.0, 1.0, 2.0]))
     if rng.random() < 0.1:
         changes["top_first"] = max(0.0, round(tuning.top_first + rng.choice([-0.5, -0.25, 0.25, 0.5]), 2))
+    if rng.random() < 0.1:
+        changes["sides_first"] = max(0.0, round(tuning.sides_first + rng.choice([-0.25, 0.25]), 2))
     return replace(tuning, **changes)
 
 
