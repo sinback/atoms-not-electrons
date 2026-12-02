@@ -50,10 +50,11 @@ def main(argv: list[str] | None = None) -> int:
         pairs = [(a, b) for a, b in zip(base, scores, strict=True) if a and b]
         diffs = [b - a for a, b in pairs]
         error = statistics.stdev(diffs) / len(diffs) ** 0.5 if len(diffs) > 1 else 0.0
+        better = sum(d < 0 for d in diffs)
+        mean, best = statistics.mean(b for _, b in pairs), min(b for _, b in pairs)
         print(
-            f"{statistics.mean(diffs):+6.0f} (std err {error:3.0f}), better in {sum(d < 0 for d in diffs)} of "
-            f"{len(diffs)}, mean {statistics.mean(b for _, b in pairs):.0f}, best {min(b for _, b in pairs)}, "
-            f"failed {scores.count(None)}: {text}"
+            f"{statistics.mean(diffs):+6.0f} (std err {error:3.0f}), better in {better} of {len(diffs)}, "
+            f"mean {mean:.0f}, best {best}, failed {scores.count(None)}: {text}"
         )
     return 0
 
