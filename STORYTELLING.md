@@ -845,3 +845,21 @@ The other way to close the gap, moving ring A east and leaving ring B alone, is 
 The ring solver also now meets the checkpoint search's contract (`fleet/checkpoint.py`, written for the lanes): a run can be stopped and carried on, a snapshot restored and replayed exactly, and one decision made differently from a chosen timestep. `fleet/improve_rings.py` drives it, for a whole run or for setup alone.
 
 **After the checkpoint search, the same answer.** Eight minutes of search on the best seed of each: two cells went from 33,559 to **33,396** (three nudges, all "take the second-best order" late in the run), three cells from 33,855 to 33,627. The gap between them is 231, much as before. The 33,396 plan replays byte for byte and the referee accepts it. Two cells is now the default. The plan: `[[25537, ["rank", 1]], [28518, ["rank", 1]], [32059, ["rank", 3]]]`.
+
+### Settling the shape before tuning anything on top of it
+
+sinback's plan for the last stretch: be sure the rings are in the right place and the right height, then tune setup against exactly that shape, then freeze setup and search everything else. Each question below was answered on paired seeds, whole runs from the real worklist.
+
+| Question | Answer | Evidence |
+|---|---|---|
+| Columns of 26 slots, with more SKUs standing twice? | No | worse by 779 (standard error 66, 8 pairs) |
+| The rings one column further east? | Yes | better by 60 (standard error 27, 48 pairs) |
+| One column west? | Not answered | setup stalls there on every seed, and we left it: the trend points east |
+| The rings mirrored to the west edge? | Not tried | they would stand on two racks, not one: the racks are not placed symmetrically |
+
+- **Twenty-five slots is also the fewest a column can have:** a ring has to hold every SKU that both rings need. So height had only one direction to go, and it was worse both ways round: a longer lap, and more pallets to haul.
+- **Position is a setup question.** With setup already done, the same two positions differed by 61 with a standard error of 36, the other way. Sliding the rings sideways changes nothing a robot does inside one. What it changes is which racks are in the way and how far the pallets travel.
+- **Moving east needed one fix.** There is no strip of three free columns beside the rings there for the east-facing pallets cleared from under them, and the first place we parked them was the column a robot stands in to reach the next rack. They now wait three apart on the open rows below the racks.
+- **sinback thought position and height were intertwined; we thought mostly not.** Height was so decisively worse that the cross-check we had planned was not run. That is a gap in the argument, small given a difference of 779.
+
+**Setup, searched alone.** `Tuning.setup_only` stops a run when setup is done and scores it by when the last haul ends, so a search of setup pays only for setup. Twelve minutes of checkpoint search took it from 2,548 to 2,462 and then kept nothing for two rounds running. Setup does not depend on the order the orders are offered in, so one plan serves every seed. Carried over to whole runs it is ahead by 39 with a standard error of 25 over 64 seeds: about what 86 timesteps of setup should give, and not established.
