@@ -54,8 +54,12 @@ class Fleet:
     allow_swaps: bool = False  # see Chain._can_be_at
     shelf: frozenset[Cell] | None = None  # every slot, once the shelf is built (see Chain._distances)
     fields: dict[frozenset[Cell], dict[Cell, int]] = field(default_factory=dict)
+    cutoff: int | None = None  # the run ended here: later actions were booked but never happen
 
     def __post_init__(self) -> None:
+        # Actions taken before the latest snapshot, in chunks that are never changed again, so
+        # that snapshots can share them. `actions` holds only what has been added since.
+        self.earlier: tuple[tuple[tuple[int, int, str, int, int], ...], ...] = ()
         self.robot_rest: dict[Cell, tuple[int, int]] = {c: (r, 0) for r, c in enumerate(self.robot_cell)}
         for p, c in enumerate(self.pallet_cell):
             self.rests[c] = [PalletRest(p, 0)]
@@ -86,7 +90,57 @@ class Fleet:
         return True
 
     def solution_text(self) -> str:
-        return "".join(f"{t} {r} {kind} {x} {y}\n" for t, r, kind, x, y in sorted(self.actions))
+        return "".join(f"{t} {r} {kind} {x} {y}\n" for t, r, kind, x, y in sorted(self.done_actions()))
+
+    def done_actions(self) -> list[tuple[int, int, str, int, int]]:
+        """The actions that are part of the solution: those before `cutoff`, if the run has ended."""
+        every = [a for chunk in (*self.earlier, self.actions) for a in chunk]
+        return every if self.cutoff is None else [a for a in every if a[0] < self.cutoff]
+
+    # -- checkpoints (see fleet/checkpoint.py) -----------------------------------------
+
+    def snapshot(self, now: int) -> dict:
+        """Everything needed to come back to this moment, as it is at timestep `now`.
+
+        Bookings for states before `now - 1` are left out: nothing planned from `now` on reads
+        them, and they are most of the table. The actions so far are frozen into a chunk that
+        this snapshot and later ones share. The cached distance fields are never changed once
+        made, so they are shared too.
+        """
+        self.earlier, self.actions = (*self.earlier, tuple(self.actions)), []
+        return {
+            "robot_cell": list(self.robot_cell),
+            "free_at": list(self.free_at),
+            "pallet_cell": list(self.pallet_cell),
+            "bookings": {key: who for key, who in self.bookings.items() if key[2] >= now - 1},
+            "last_booking": dict(self.last_booking),
+            "rests": {c: [PalletRest(r.pallet, r.start, r.end) for r in rs] for c, rs in self.rests.items()},
+            "robot_rest": dict(self.robot_rest),
+            "carrying": {robot: list(held) for robot, held in self.carrying.items()},
+            "actions": self.earlier,
+            "searches": self.searches,
+            "shelf": self.shelf,
+            "fields": dict(self.fields),
+            "cutoff": self.cutoff,
+        }
+
+    def restore(self, snap: dict) -> None:
+        """Go back to a snapshot. It is copied again, so one snapshot can be restored many times."""
+        self.robot_cell = list(snap["robot_cell"])
+        self.free_at = list(snap["free_at"])
+        self.pallet_cell = list(snap["pallet_cell"])
+        self.bookings = dict(snap["bookings"])
+        self.last_booking = dict(snap["last_booking"])
+        self.rests = {
+            c: [PalletRest(r.pallet, r.start, r.end) for r in rs] for c, rs in snap["rests"].items()
+        }
+        self.robot_rest = dict(snap["robot_rest"])
+        self.carrying = {robot: list(held) for robot, held in snap["carrying"].items()}
+        self.earlier, self.actions = snap["actions"], []
+        self.searches = snap["searches"]
+        self.shelf = snap["shelf"]
+        self.fields = dict(snap["fields"])
+        self.cutoff = snap["cutoff"]
 
 
 class NoPlan(Exception):

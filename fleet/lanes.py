@@ -31,6 +31,7 @@ re-gripped from below (see docs/design/docking-geometry.md), and pushed up into 
 
 from __future__ import annotations
 
+import copy
 import json
 import math
 import os
@@ -138,6 +139,13 @@ class Tuning:
     haul_keys: tuple[float, ...] = tuple(SETUP_PLAN["haul_keys"])
     # top_first: extra cost per shelf row of depth, so far rows are filled first
     top_first: float = SETUP_PLAN["top_first"]
+    # gap: leave one slot empty near the busy end of each row, with the two busiest pallets
+    # beside it, so the refiller can dock both by stepping into the gap (see Solver._gap)
+    # Single decisions to make differently, as (timestep, nudge) pairs in time order; see
+    # Solver.apply. Found by fleet.improve, which re-runs only the tail of a run after each one.
+    nudges: tuple = ()
+    gap: bool = False
+    gap_dock: bool = True  # for comparison: the gap layout, but pallets gripped the old way
     # step_in: deliver a side pallet by stepping into the empty slot beside its own
     step_in: bool = SETUP_PLAN["step_in"]
     haul_extra: int = 2  # setup: how many more pallets (0 to 2) a robot takes along on one haul
@@ -168,6 +176,13 @@ def column_order(n: int, tuning: Tuning = DEFAULT) -> list[int]:
     to the end (or 0.5 columns in) deadlocks the runner and a picker at the lane's end: each
     stands on the cell the other wants. See fleet/README.md.
     """
+    if tuning.gap:
+        # One slot from the busy end of every row stays empty: the gap (see Solver._gap). The
+        # two busiest SKUs stand either side of it, and the rest run on from there.
+        # The gap sits one column further in than the end, where the row lean already puts the
+        # busiest SKU: at the very end, a robot there is in the way of pickers turning round.
+        columns = list(SHELF_X) if n == 3 else list(reversed(SHELF_X))
+        return [columns[1], columns[3], columns[0], *columns[4:]]
     busiest = SHELF_X[0] + tuning.lean_left if n == 3 else SHELF_X[-1] - tuning.lean_right
     return sorted(SHELF_X, key=lambda x: (abs(x - busiest), x))
 
@@ -208,6 +223,7 @@ class Trip:
     refilled: bool = False
     tries: int = 0
     # Bookkeeping for `Solver.refill_log` only; nothing reads these to make a decision.
+    gap: bool = False  # some of its pallets are taken from, and put back through, their row's gap
     number: int = -1  # in the order trips were started, including ones that are later abandoned
     main: int | None = None  # the pallet the trip was started for; the others are companions
 
@@ -279,6 +295,13 @@ class Solver:
         self.planned: dict[int, int] = {}  # picks added to the chain being built, not yet committed
         self.sleep = [0] * len(wl.robots)
         self.refills = 0
+        # The clock, kept here and not in `solve`, so a run can stop and be resumed (or be
+        # restored from a snapshot and resumed): see fleet/checkpoint.py.
+        self.now = 0
+        self.idle_since = 0
+        self.schedule = [(int(t), tuple(nudge)) for t, nudge in tuning.nudges]  # nudges still to come
+        self.order_rank = 0  # the next auction hands out its (1 + this)-th cheapest order, once
+        self.urgent_scale, self.urgent_until = 1.0, 0  # refills are due sooner (or later) until then
         # Analysis only (fleet/analysis/): set to a list to record every stop a picker skips, as
         # (timestep, robot, pallet, reason) with reason "empty", "away" or "booked". Recording
         # never changes what the solver does.
@@ -619,9 +642,21 @@ class Solver:
         Ties go to the earlier order in the file.
         """
         about_to_go = self._claimed()
+        passed_over: set[int] = set()
+        if self.order_rank:  # a nudge: the winner is found, set aside, and the auction held again
+            rank, self.order_rank = self.order_rank, 0
+            for _ in range(rank):
+                winner = self._cheapest(lane, side, about_to_go, passed_over)
+                if winner is not None and len(passed_over) + 1 < len(self.unassigned):
+                    passed_over.add(winner)
+        return self._cheapest(lane, side, about_to_go, passed_over)
+
+    def _cheapest(self, lane: int, side: str, about_to_go: set[int], passed_over: set[int]) -> int | None:
         tuning = self.tuning
         best, best_cost = None, 0.0
         for order in self.unassigned:
+            if order in passed_over:
+                continue
             cost = self.rng.random() * tuning.jitter if tuning.jitter else 0.0
             for sku, n in self.items[order]:
                 pallet = self.wall_pallet.get(sku)
@@ -885,6 +920,24 @@ class Solver:
                         continue
         return False
 
+    def _gap(self, pallet: int) -> Cell | None:
+        """The empty slot beside this pallet's own, if its row has one there. None otherwise.
+
+        Most of a refill trip used to be gripping: to carry three pallets the robot pulled each
+        into the lane, set it down and took it again on a side, then reversed that to put it
+        back. A robot standing in an empty slot has the neighbouring slots on its west and east
+        sides, so it docks those two pallets as they stand, and puts them back by stepping in
+        again. The two busiest pallets of each row are placed either side of such a gap.
+        Not the top row: only one pallet at a time leaves it (see `_companions`).
+        """
+        if not self.tuning.gap or not self.tuning.gap_dock or pallet in self.wall_side:
+            return None
+        x, y = self.slot[pallet]
+        if y == ROW_Y[0]:
+            return None
+        gx = SHELF_X[2] if ROW_Y.index(y) % 2 == 0 else SHELF_X[-3]
+        return (gx, y) if abs(x - gx) == 1 else None
+
     def _most_urgent(self, margin: float = 1.0) -> int | None:
         """The pallet that will run dry soonest, if that is soon. None if nothing needs a refill yet.
 
@@ -892,6 +945,7 @@ class Solver:
         """
         best, best_left = None, 0.0
         claimed = self._claimed()
+        scale = self.urgent_scale if self.now < self.urgent_until else 1.0
 
         def taken(p: int) -> bool:
             """Some other trip has this pallet, or one that would have to be set aside to reach it."""
@@ -908,7 +962,11 @@ class Solver:
             if self.stock[p] >= still_needed:
                 continue  # enough for the rest of the run
             left = self.stock[p] / rate  # the fraction of the whole run this stock lasts
-            if left < self.tuning.urgent * margin and (best is None or left < best_left) and not taken(p):
+            if (
+                left < self.tuning.urgent * margin * scale
+                and (best is None or left < best_left)
+                and not taken(p)
+            ):
                 best, best_left = p, left
         return best
 
@@ -947,8 +1005,17 @@ class Solver:
                         return False
                 return False
             # The most urgent pallet is collected last and put back first: it is away the shortest.
+            collect = [*self._companions(first), first]
+            beside_gap = [p for p in collect if self._gap(p)] if len(collect) > 1 else []
+            if beside_gap:
+                # Those are docked from the gap, onto the robot's sides. At most one other pallet
+                # can be taken first, on the north side; with two others, the gap comes first and
+                # the others are gripped the old way.
+                others = [p for p in collect if p not in beside_gap]
+                collect = [*others, *beside_gap] if len(others) <= 1 else [*beside_gap, *others]
             self.trips[robot] = Trip(
-                collect=[*self._companions(first), first],
+                collect=collect,
+                gap=bool(beside_gap),
                 park=self._in_the_way(first),
                 number=self._number_trip(),
                 main=first,
@@ -1006,9 +1073,14 @@ class Solver:
         pallet = trip.collect[0]
         last = len(trip.collect) == 1
         sx, sy = self.slot[pallet]
+        gap = self._gap(pallet) if trip.gap else None
+        # It stays on the north side if everything still to come is docked from the gap.
+        stays_north = trip.gap and gap is None and all(self._gap(q) for q in trip.collect[1:])
         chain = Chain(f, robot, now)
         try:
-            if pallet in self.wall_side:
+            if gap:
+                chain.walk_to(gap, stay=2, limit=12000)
+            elif pallet in self.wall_side:
                 chain.walk_to(self._stand(pallet), stay=2)
             else:
                 chain.walk_to((sx, sy + 1), stay=2)
@@ -1017,6 +1089,8 @@ class Solver:
             docked_at = chain.t - 1
             if last:
                 chain.walk([(x, BOTTOM) for x in range(WIDTH)], forever=True, limit=12000)
+            elif gap or stays_north:
+                pass  # already on the side it will travel on
             else:
                 chain.walk_to((sx, sy + 2), stay=1)  # pull it down into the lane
                 chain.undock(pallet)
@@ -1036,12 +1110,29 @@ class Solver:
     def _put_back(self, robot: int, now: int, trip: Trip) -> bool:
         f = self.fleet
         sides = dict(f.carrying[robot])
+
         # The pallet on the north side goes straight in; side pallets are re-gripped below their slots.
-        pallet = next((p for p in trip.held if sides[p] == (0, -1)), trip.held[0])
+        def through_gap(p: int) -> Cell | None:
+            """The gap p goes back through, if it hangs on the side it was docked on from there."""
+            gap = self._gap(p) if trip.gap else None
+            return gap if gap and sides[p] == (self.slot[p][0] - gap[0], 0) else None
+
+        # North first, then side pallets gripped the old way, then those that go back through a
+        # gap: stepping into a gap with a pallet on the other side would push it into the slot of
+        # the gap's other neighbour.
+        if any(sides[p][0] and not through_gap(p) for p in trip.held):
+            pallet = min(trip.held, key=lambda p: (sides[p] != (0, -1), through_gap(p) is not None))
+        else:
+            # Only gap pallets on the sides: they are the row's busiest, so they go back first.
+            # A pallet on the north side rides into the lane above the gap and out again.
+            pallet = min(trip.held, key=lambda p: through_gap(p) is None)
         sx, sy = self.slot[pallet]
+        gap = through_gap(pallet)
         chain = Chain(f, robot, now)
         try:
-            if pallet in self.wall_side:
+            if gap:  # step into the gap, and the pallet on this side is standing in its slot
+                chain.walk_to(gap, stay=1, forever=True, limit=12000)
+            elif pallet in self.wall_side:
                 chain.walk_to(self._stand(pallet), stay=1, forever=True, limit=12000)
             else:
                 dx = sides[pallet][0]
@@ -1211,13 +1302,24 @@ class Solver:
 
     # -- the clock -------------------------------------------------------------------
 
-    def solve(self, setup_only: bool = False, give_up_at: int = MAX_TIMESTEPS) -> Fleet:
-        """Run to completion. Raises RuntimeError if stuck, or if still going at `give_up_at`."""
+    def solve(
+        self, setup_only: bool = False, give_up_at: int = MAX_TIMESTEPS, until: int | None = None
+    ) -> Fleet:
+        """Run to completion. Raises RuntimeError if stuck, or if still going at `give_up_at`.
+
+        With `until`, stop as soon as the clock reaches that timestep, before anything is
+        planned at it. Calling `solve` again carries on from there, exactly as if it had not
+        stopped.
+        """
         f = self.fleet
         robots = range(len(self.wl.robots))
-        now = 0
-        idle_since = 0
+        now, idle_since = self.now, self.idle_since
         while self.fulfilled < len(self.wl.orders) and not (setup_only and not self.jobs):
+            self.now, self.idle_since = now, idle_since
+            while self.schedule and self.schedule[0][0] <= now:
+                self.apply(self.schedule.pop(0)[1])
+            if until is not None and now >= until:
+                return f
             acted = False
             for r in robots:
                 if f.free_at[r] > now or self.sleep[r] > now:
@@ -1262,9 +1364,75 @@ class Solver:
                     flush=True,
                 )
             now = max(now + 1, min(max(f.free_at[r], self.sleep[r]) for r in robots))
+        self.now, self.idle_since = now, idle_since
         if not setup_only:
-            f.actions = [a for a in f.actions if a[0] < self.done_at]
+            f.cutoff = self.done_at
         return f
+
+    # -- checkpoints and nudges (the contract in fleet/checkpoint.py) --------------------
+
+    def finished(self) -> bool:
+        return self.fulfilled == len(self.wl.orders)
+
+    def score(self) -> int:
+        return self.done_at
+
+    def solution_text(self) -> str:
+        return self.fleet.solution_text()
+
+    def advance(self, until: int | None = None, give_up_at: int = MAX_TIMESTEPS) -> bool:
+        """Run on to timestep `until` (None: to the end). False if the run got stuck or ran too long."""
+        try:
+            self.solve(give_up_at=give_up_at, until=until)
+        except RuntimeError:
+            return False
+        return True
+
+    def snapshot(self) -> tuple[dict, dict]:
+        """This moment, to come back to with `restore`. The worklist and tuning are shared, not copied."""
+        state = {k: v for k, v in self.__dict__.items() if k not in ("wl", "tuning", "fleet")}
+        return copy.deepcopy(state), self.fleet.snapshot(self.now)
+
+    def restore(self, snapshot: tuple[dict, dict]) -> None:
+        state, fleet = snapshot
+        self.__dict__.update(copy.deepcopy(state))
+        self.fleet.restore(fleet)
+
+    def nudge(self, rng: random.Random) -> tuple:
+        """Make one decision differently from here on, chosen at random. Returns it, for `apply`."""
+        kind = rng.choice(["nap", "nap", "rank", "rank", "urgent", "reseed"])
+        if kind == "nap":
+            choice = ("nap", rng.randrange(len(self.wl.robots)), rng.choice([1, 2, 3, 5, 8, 13]))
+        elif kind == "rank":
+            choice = ("rank", rng.choice([1, 1, 2, 3]))
+        elif kind == "urgent":
+            choice = ("urgent", rng.choice([0.5, 0.7, 1.5, 2.0]), rng.choice([100, 300, 1000]))
+        else:
+            choice = ("reseed", rng.randrange(1_000_000))
+        self.apply(choice)
+        return choice
+
+    def apply(self, nudge: tuple) -> None:
+        """One decision made differently:
+
+        - ("nap", robot, n): that robot does nothing for n timesteps once it is next free;
+        - ("rank", k): the next auction hands out its (k+1)-th cheapest order, not its cheapest;
+        - ("urgent", scale, n): for n timesteps a refill counts as due at `scale` times the usual
+          threshold (above 1: refill sooner; below 1: later);
+        - ("reseed", n): the random choices made when a robot sidesteps start from seed n.
+        """
+        kind, *numbers = nudge
+        if kind == "nap":
+            robot, n = numbers
+            self.sleep[robot] = max(self.now, self.fleet.free_at[robot], self.sleep[robot]) + n
+        elif kind == "rank":
+            self.order_rank = int(numbers[0])
+        elif kind == "urgent":
+            self.urgent_scale, self.urgent_until = float(numbers[0]), self.now + int(numbers[1])
+        elif kind == "reseed":
+            self.rng = random.Random(int(numbers[0]))
+        else:
+            raise ValueError(f"unknown nudge {nudge!r}")
 
 
 def solve(wl: Worklist, tuning: Tuning = DEFAULT) -> Solver:

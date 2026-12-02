@@ -89,3 +89,51 @@ Row switches stop falling at about 14; the rest of the gain is less waiting, whi
 ## Code quality: deliberately lighter here
 
 Like `naive/`, this is outside `src/` and so outside the coverage and dead-code gates. It is linted and formatted. `tests/test_fleet.py` has the real referee check the setup phase on every run (all five robots moving at once), and then run the whole solver and check the score (about twenty seconds). Solution files aren't committed.
+
+## Checkpoint search: improving a run from the middle
+
+`fleet/checkpoint.py` improves a finished run without starting again from timestep 0. It
+saves the solver's whole state every 500 timesteps, then repeatedly goes back to one of
+those checkpoints, makes one decision differently (a "nudge"), re-runs only the rest, and
+keeps the new ending if it finishes sooner. The result is a list of (timestep, nudge)
+pairs that reproduces the run exactly.
+
+```bash
+PYTHONPATH=src python3 -m fleet.improve --minutes 20 --rounds 2
+```
+
+### Using it with a different solver
+
+The search knows nothing about lanes, shelves or this layout. A new solver can use it by
+providing eight things (the `Checkpointable` contract in `fleet/checkpoint.py`):
+
+| | What it must do |
+|---|---|
+| `now` | The timestep the run has reached |
+| `advance(until, give_up_at)` | Run on until `now` reaches `until`, or to the end. Return False if stuck or past `give_up_at` |
+| `finished()`, `score()` | Whether the run is complete, and its score (lower is better) |
+| `snapshot()`, `restore(snapshot)` | Save the whole state; go back to it. One snapshot must survive many restores |
+| `nudge(rng)` | Pick one decision to make differently from now on, apply it, return it |
+| `solution_text()` | The solution file's contents |
+
+and a module-level function that builds a fresh solver from a list of nudges, applying each
+at its timestep (`fleet/improve.py` is the one for this solver, about twenty lines).
+`tests/test_checkpoint.py` shows the whole contract on a toy solver in forty lines.
+
+Three things that matter, learned while building it:
+
+- **The solver must be deterministic**, and stopping at `until` must not change what happens
+  next. Keep the clock on the solver object, not in a local variable of the main loop.
+- **A snapshot must not share anything that changes later.** Our first version saved only
+  the length of the action list and cut it back on restore. That is wrong as soon as a
+  failed attempt has overwritten the tail. `Fleet.snapshot` now freezes the actions so far
+  into chunks that snapshots share. If the new solver keeps `fleet/core.py`, it gets
+  `Fleet.snapshot` and `Fleet.restore` as they are.
+- **Check a searched result two ways**: replay its nudge list from scratch and compare the
+  solution text byte for byte, and give the file to the referee. The bug above passed
+  neither.
+
+Nudges are the solver's own business. This solver has four (see `Solver.apply`): a robot
+waits a few timesteps, the next order handed out is the second or third cheapest, refills
+count as due sooner or later for a while, and the sidestep choices are reseeded.
+
