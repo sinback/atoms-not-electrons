@@ -18,7 +18,7 @@ seriously. They trust numbers over reasoning.
 | | |
 |---|---|
 | Branch | `feat/multi-haul` and `feat/tuned-36533` point at the same commit; work on either |
-| Best score | **36,096**, accepted by the referee, 0 head-on swaps (see "Banking" at the end) |
+| Best score | **35,985**, accepted by the referee, 0 head-on swaps. It is 36,096 (see "Banking" at the end) improved by checkpoint search on 3 December; the four nudges are the default of `Tuning.nudges` |
 | Leaderboard | Uploaded 2 December: **#20**. Above us then: 35,600 at #19 and 35,055 at #18 |
 | Run the solver | `PYTHONPATH=src python3 -m fleet` (about a minute; writes `solutions/lanes-2222_<score>.txt`) |
 | Check with the referee | `node vendor/ti-testbench/cli.mjs solutions/<file>` |
