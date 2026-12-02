@@ -42,6 +42,8 @@ The official testbench validates in the browser, so we vendored its rules engine
 node vendor/ti-testbench/cli.mjs solution.txt   # prints {completed, score, error, ...}
 ```
 
+One thing to raise with Tutor Intelligence later: the referee can lose track of a dragged pallet, and reject a legal-looking solution several timesteps afterwards. A six-line reproduction and the explanation are in [`docs/notes/referee-loses-a-pallet.md`](docs/notes/referee-loses-a-pallet.md).
+
 ## Development
 
 ```bash

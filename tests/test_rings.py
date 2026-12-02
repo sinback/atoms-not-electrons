@@ -130,3 +130,28 @@ def test_a_pallet_may_not_leave_a_cell_as_another_arrives(kind, allowed):
     second.walk_to((10, 4))  # its pallet is at (10, 5) in state 2
     assert second.t == 2
     assert second._can_be_at((11, 4), 3, (10, 4)) is allowed  # and would leave it in state 3
+
+
+@pytest.mark.parametrize("engine", ["original", "readable"])
+@pytest.mark.parametrize(
+    ("scene", "error"),
+    [("arrives-first", "timestep 3: error U: no pallet at undock target"), ("leaves-first", None)],
+)
+def test_the_referee_loses_a_pallet_that_arrives_as_another_leaves(scene, error, engine):
+    """Pins docs/notes/referee-loses-a-pallet.md: the same two moves pass or fail later
+    depending on which robot has the lower id."""
+    notes = Path("docs/notes/referee-loses-a-pallet")
+    done = subprocess.run(
+        [
+            "node",
+            str(CLI),
+            str(notes / f"{scene}_solution.txt"),
+            str(notes / f"{scene}_worklist.txt"),
+            "--engine",
+            engine,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert json.loads(done.stdout)["error"] == error
