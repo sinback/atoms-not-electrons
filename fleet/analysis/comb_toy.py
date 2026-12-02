@@ -237,6 +237,69 @@ class LayoutAB:
         return self.corridors[route[0]]
 
 
+class LayoutRing(LayoutAB):
+    """One loop that every robot walks the same way round, one lap per order.
+
+    Two corridors three cells apart: down the west one, up the east one. Each sees an
+    outer column (open floor behind it, so its pallets can be pulled out sideways) and an
+    inner column (back to back with the other corridor's). With one ring, one copy of each
+    SKU stands, 100 pallets in all, and the other 140 are spares. With two rings side by
+    side, the column between them is shared: it holds the single-pallet SKUs and 20 more.
+    """
+
+    def __init__(self, caps, pallets, orders, top=2, x0=None, rings=1):
+        ns = len(caps)
+        copies = collections.Counter(p[2] for p in pallets)
+        demand = collections.Counter(s for o in orders for s in o)
+        loads = {s: demand[s] / caps[s] for s in range(ns)}
+        self.hot = []
+        self.island = {}
+        self.top = top
+        self.pallet_at = {}
+        if rings == 1:
+            # Outer columns take the SKUs that will be swapped most; busiest lowest.
+            by_load = sorted(range(ns), key=lambda s: -loads[s])
+            columns = {-1: by_load[0:50:2], 4: by_load[1:50:2], 1: by_load[50::2], 2: by_load[51::2]}
+            self.tooth = 25
+            self.x0 = x0 if x0 is not None else W // 2 - 2
+            self.corridors = [self.x0, self.x0 + 3]
+            self.routes = [(0, 1, True)]
+            sees = {-1: [0], 1: [0], 2: [1], 4: [1]}
+        else:
+            shared = [s for s in range(ns) if copies[s] == 1]
+            rest = sorted((s for s in range(ns) if copies[s] > 1), key=lambda s: loads[s])
+            shared += rest[: 25 - len(shared)]
+            rest = sorted((s for s in rest if s not in shared), key=lambda s: -loads[s])
+            outer, in1, in2 = rest[0::3], rest[1::3], rest[2::3]
+            columns = {-1: outer, 1: in1, 2: in2, 4: shared, 6: in2, 7: in1, 9: outer}
+            self.tooth = 25
+            self.x0 = x0 if x0 is not None else W // 2 - 4
+            self.corridors = [self.x0, self.x0 + 3, self.x0 + 5, self.x0 + 8]
+            self.routes = [(0, 1, True), (2, 3, True)]
+            sees = {-1: [0], 1: [0], 2: [1], 4: [1, 2], 6: [2], 7: [3], 9: [3]}
+        self.conn = top + self.tooth
+        self.in_corridor = [{} for _ in self.corridors]
+        for dx, skus in columns.items():
+            for k, s in enumerate(skus):
+                cell = (self.x0 + dx, self.conn - 1 - k)
+                self.pallet_at[cell] = s
+                for j in sees[dx]:
+                    self.in_corridor[j][s] = ((self.corridors[j], cell[1]), cell)
+        self.serviceable = {
+            c
+            for c in self.pallet_at
+            if c[0] in (self.x0 - 1, self.corridors[-1] + 1) or c[1] in (top, self.conn - 1)
+        }
+        xs = range(self.x0 - 3, self.corridors[-1] + 4)
+        self.pockets = [(x, 0) for x in xs if (x - self.x0) % 2 == 1]
+        self.pockets.sort(key=lambda c: abs(c[0] - self.x0 - 1))
+        self.open = {(x, y) for x in xs for y in range(1, top)}
+        self.open |= {(x, self.conn) for x in range(self.x0, self.corridors[-1] + 1)}
+        self.open |= {(x, y) for x in self.corridors for y in range(top, self.conn)}
+        self.open |= set(self.pockets)
+        self.open -= set(self.pallet_at)
+
+
 class Table:
     """Who is in which cell at which timestep."""
 
@@ -395,6 +458,8 @@ class Stock:
         self.trips = self.refills = self.dug = self.robot_time = 0
 
     def easy(self, cell):
+        if hasattr(self.layout, "serviceable"):
+            return cell in self.layout.serviceable
         x0 = self.layout.x0
         return cell[0] in (x0 + 2, x0 + 5) or cell[1] == self.layout.conn + 1
 
@@ -453,6 +518,8 @@ def solve(
 ):
     if kind == "ab":
         layout = LayoutAB(caps, pallets, orders, top=top)
+    elif kind in ("ring", "ring2"):
+        layout = LayoutRing(caps, pallets, orders, top=top, rings=1 if kind == "ring" else 2)
     else:
         layout = Layout(caps, pallets, orders, top=top, oneway=oneway)
     starts = layout.pockets[:5]
@@ -548,7 +615,7 @@ def main():
     ap.add_argument("--look", type=int, default=1, help="waiting orders tried per free robot")
     ap.add_argument("--stock", action="store_true", help="real capacities; refills cost time")
     ap.add_argument("--low", type=int, default=20, help="refill a pallet holding fewer")
-    ap.add_argument("--layout", choices=("ab", "pit"), default="ab")
+    ap.add_argument("--layout", choices=("ab", "pit", "ring", "ring2"), default="ab")
     ap.add_argument("--free", action="store_true", help="no one-way rule")
     ap.add_argument("--tries", type=int, default=4, help="routes tried per order")
     args = ap.parse_args()
