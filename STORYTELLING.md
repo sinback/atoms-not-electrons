@@ -811,3 +811,16 @@ This is written down so that we can say it plainly to Tutor Intelligence. The tw
 ### A caution about the numbers in this milestone
 
 Several of the changes above were first reported from one run each, and some of the differences are a few hundred timesteps or less. One run proves nothing at that size: the order the orders are offered in moves a score by hundreds on its own. `fleet/analysis/ring_seeds.py` now runs any two settings on the same seeds and prints the difference with its standard error, and changes are judged by that. Where a figure above has since been checked that way, the checked figure is given alongside.
+
+### Setup for two rings, two pallets a trip (2,430)
+
+sinback's order of work put setup last, and by now it was the largest thing left: 4,155 timesteps of a 35,505 run, one pallet a trip, with the rack under the rings carried across the warehouse to wait and then carried back.
+
+A robot in a ring corridor has a column of slots on each side of it. So it can drive in holding one pallet on its west side and one on its east, and set both down. Every one of the eight columns can be filled that way. A corridor is worked from both ends at once: from the top it fills from the middle upwards, from the bottom from the middle downwards, so a pallet never has to pass one that is already standing. And the rack under the rings is moved three cells, to the floor beside ring A or into the gap, each pallet set down held from the side it will be picked up from again.
+
+- **First attempt: 3,361, and only 37 trips carried two.** A slot west of its corridor needs a robot holding the pallet on its west side, which is how a pallet from the east face of a rack comes out; 58 of 198 pallets faced the wrong way for their slot. A pallet can be turned round in the open rows, but not by a robot that is holding a second one.
+- **Which column a SKU stands in is arbitrary, so setup chooses it.** Picking doesn't care whether a SKU is on the west or east side of its corridor. Sharing each pair of columns by which way the SKU's pallets already face leaves 2 of 198 facing wrong. 98 trips now carry two, and setup ends at 2,430.
+
+This is the kind of thing sinback meant by tuning the layout for picking first and letting setup use whatever freedom is left: the column choice costs picking nothing.
+
+The whole run from the real worklist is **34,189**, referee-checked, no head-on swaps. That is one run. On 32 seeds with setup already done, the solver's scores have a standard deviation of about 140, so differences under a hundred or so mean nothing from single runs. The same 32 seeds put the singles at the top of the gap 61 ahead of all singles in ring A, with a standard error of 35: weak evidence of a small gain, not the "balanced the rings" result this entry first suggested.

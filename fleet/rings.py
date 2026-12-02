@@ -170,16 +170,31 @@ def lay_out(wl: Worklist, tuning: Tuning) -> Layout:
         extra = [s for s in threes if s not in extra_a][: 4 * rows - gap - len(twos)]
         b_outer = sorted(twos[: n_outer - len(extra)] + extra, key=lambda s: -load[s])
         b_inner = twos[n_outer - len(extra) :]
-        columns = {
-            -1: ring_a[0:n_outer:2],
-            4: ring_a[1:n_outer:2],
-            1: ring_a[n_outer::2],
-            2: ring_a[n_outer + 1 :: 2],
-            8: b_outer[1::2],
-            13: b_outer[0::2],
-            10: b_inner[0::2],
-            11: b_inner[1::2],
-        }
+        # Which of a pair of columns a SKU stands in makes no difference to picking, so it is
+        # chosen for setup: a slot west of its corridor is filled by a robot holding the pallet
+        # on its west side, which is how a pallet from the east face of a rack comes out, and
+        # the other way about. A pallet that faces the wrong way has to be turned round.
+        faces = {s: Counter(natural_side(p.position) for p in wl.pallets_by_sku[s]) for s in range(n)}
+
+        def split(skus: list[int], west: int, east: int) -> tuple[list[int], list[int]]:
+            """Share `skus` (busiest first) between a west-of-corridor column of `west` slots
+            and an east-of-corridor one of `east`, each to the side its pallets face if there
+            is room, keeping the busiest lowest in both."""
+            cols: dict[int, list[int]] = {-1: [], 1: []}
+            room = {-1: west, 1: east}
+            for s in skus:
+                side = max((-1, 1), key=lambda side: (room[side] > 0, faces[s][side], room[side]))
+                cols[side].append(s)
+                room[side] -= 1
+                faces[s][side] -= 1
+            return cols[-1], cols[1]
+
+        a_out, a_in = ring_a[:n_outer], ring_a[n_outer:]
+        columns = {}
+        columns[-1], columns[4] = split(a_out, len(a_out) - len(a_out) // 2, len(a_out) // 2)
+        columns[2], columns[1] = split(a_in, len(a_in) // 2, len(a_in) - len(a_in) // 2)
+        columns[8], columns[13] = split(b_outer, len(b_outer) // 2, len(b_outer) - len(b_outer) // 2)
+        columns[11], columns[10] = split(b_inner, len(b_inner) // 2, len(b_inner) - len(b_inner) // 2)
         corridors = [x0, x0 + 3, x0 + 9, x0 + 12]
         sees = {-1: [0], 1: [0], 2: [1], 4: [1], 8: [2], 10: [2], 11: [3], 13: [3]}
         rings = [(0, 1), (2, 3)]
@@ -217,6 +232,10 @@ def lay_out(wl: Worklist, tuning: Tuning) -> Layout:
         out.push_from[cell] = (cell[0], cell[1] + 1)
     out.pockets = [c for c in out.pockets if c not in out.slot_sku]
     if tuning.rings == 2:
+        # In setup every slot of a ring is filled from its corridor (see `Solver._zip`).
+        for cell in out.slot_sku:
+            if cell not in out.shared:
+                out.push_from[cell] = out.stand[cell]
         # The rings stand where the last rack is. Its pallets that no slot wants are moved to
         # a row below the racks, each pushed east into its cell.
         out.footprint = (corridors[0] - 4, corridors[-1] + 4, bottom + 2)
@@ -372,7 +391,39 @@ class Solver:
         # Setup: the pallets not yet where they are going. Empty if the worklist was staged.
         self.jobs = [p for p, cell in self.target.items() if tuple(wl.pallets[p].position) != cell]
         self.hauled = 0
-        self.holding = [c for c in lay.dump if c not in self.target.values()]  # free cells to wait in
+        # Two rings. Which way each pallet faces: +1 if a robot docking it stands to its west.
+        # A pallet keeps this through setup, because it is only ever set down to be docked
+        # again from the same side.
+        self.nat = {p.id: natural_side(p.position) for p in wl.pallets}
+        # Pallets standing where the rings will be: these are moved aside before anything else.
+        self.to_clear = [
+            p.id
+            for p in wl.pallets
+            if in_footprint(lay, tuple(p.position)) and self.target.get(p.id) != tuple(p.position)
+        ]
+        self.hold_rows = {1: list(range(TOP, lay.bottom)), -1: list(range(TOP + 2, lay.bottom))}
+        # Each corridor is filled from both ends at once: (corridor, end) -> the slots still to
+        # fill on its west and east sides, in the order they have to go in.
+        self.zip: dict[tuple[int, str], dict[int, list[Cell]]] = {}
+        self.lane_free: dict[tuple[int, str], int] = {}
+        self.pallet_for = {cell: p for p, cell in self.target.items()}
+        if lay.footprint is not None:
+            pending = {self.target[p] for p in self.jobs}
+            middle = TOP + (lay.bottom - TOP) // 2
+            for c in (*lay.down, *lay.up):
+                for end in ("top", "bottom"):
+                    sides = {}
+                    for side in (-1, 1):
+                        rows = [
+                            cell
+                            for cell in pending
+                            if cell[0] == c + side and lay.ring_of.get(cell, -1) != -1
+                            if (cell[1] <= middle) == (end == "top")
+                        ]
+                        sides[side] = sorted(rows, key=lambda cell: -cell[1] if end == "top" else cell[1])
+                    self.zip[(c, end)] = sides
+                    self.lane_free[(c, end)] = 0
+        self.pairs = 0  # setup trips that carried two pallets
         self.setup_done_at = 0
         self.place: dict[int, Cell] = {}  # pallet -> the slot it stands in
         self.by_ring: list[dict[int, list[int]]] = []  # ring -> SKU -> pallets standing for it
@@ -472,63 +523,148 @@ class Solver:
         above = (cell[0], cell[1] - 1)
         return all(self.target[q] != above for q in self.jobs)
 
-    def _haul(self, robot: int, now: int) -> bool:
+    def _turn(self, chain: Chain, p: int, start: Cell, nat: int, want: Cell) -> None:
+        """The robot holds `p` on its `nat` side and needs it on its `want` side: take it to the
+        open rows between the two blocks of racks, let go, walk round it, and take hold again."""
+        turn_x = start[0] - 2 * nat
+        if in_footprint(self.lay, (turn_x, TURN_ROW)):
+            turn_x = self.lay.footprint[0] - 3  # the aisle west of the rings
+        chain.walk_to((turn_x, TURN_ROW))
+        chain.undock(p)
+        out = (turn_x + nat, TURN_ROW)
+        chain.walk_to((out[0] - want[0], out[1] - want[1]))
+        chain.dock(p)
+
+    def _clear(self, robot: int, now: int) -> bool:
+        """Two rings: move a pallet off the ground the rings need, to wait three cells away.
+        One that faces west waits on the floor west of ring A; one that faces east, in the
+        gap. Each is set down held from the side it will be picked up from again."""
         here = self.fleet.robot_cell[robot]
-
-        def near(p: int) -> int:
-            at = self.fleet.pallet_cell[p]
-            return abs(at[0] - here[0]) + abs(at[1] - here[1])
-
-        # Two rings stand where a rack is. Until that ground is clear, nothing else moves: a
-        # pallet in that rack can only be pulled out across the cells where ring A's outer
-        # columns will stand. One whose slot is ready in ring B goes straight there; the rest
-        # wait in the row below the racks and are hauled again like any other pallet.
-        inside = [p for p in self.jobs if in_footprint(self.lay, self.fleet.pallet_cell[p])]
-        todo = sorted(inside, key=near) if inside else sorted(filter(self._allowed, self.jobs), key=near)
-        for p in todo[:6]:
-            start = self.fleet.pallet_cell[p]
-            cell = self.target[p]
-            final = True
-            if inside and not (
-                cell in self.lay.dump or (self.lay.ring_of.get(cell) == 1 and self._allowed(p))
-            ):
-                if not self.holding:
+        for p in sorted(self.to_clear, key=lambda p: self._far(here, self.fleet.pallet_cell[p]))[:6]:
+            start, nat = self.fleet.pallet_cell[p], self.nat[p]
+            hold_x = self.lay.down[0] - 2 if nat == 1 else self.lay.up[0] + 2
+            for y in sorted(self.hold_rows[nat], key=lambda y: abs(y - start[1]))[:3]:
+                chain = RingChain(self.fleet, robot, now)
+                try:
+                    chain.walk_to((start[0] - nat, start[1]))
+                    chain.dock(p)
+                    chain.walk_to((hold_x - nat, y))
+                    chain.leave_here(p)
+                    chain.commit()
+                except NoPlan:
                     continue
-                cell, final = self.holding[-1], False
-            push = self.lay.push_from[cell]
-            nat = natural_side(Position(*start))
-            want = (cell[0] - push[0], cell[1] - push[1])
-            chain = RingChain(self.fleet, robot, now)
-            try:
+                self.to_clear.remove(p)
+                self.hold_rows[nat].remove(y)
+                self.hauled += 1
+                self.setup_done_at = max(self.setup_done_at, chain.t)
+                return True
+        return False
+
+    @staticmethod
+    def _far(a: Cell, b: Cell) -> int:
+        return abs(a[0] - b[0]) + abs(a[1] - b[1])
+
+    def _zip(self, robot: int, now: int) -> bool:
+        """Two rings: fill the next slot on each side of a corridor in one trip. The robot
+        carries one pallet on its west side and one on its east, drives in at one end of the
+        corridor, sets down the deeper one and then the other. From the top a corridor fills
+        from the middle upwards, from the bottom from the middle downwards, so both ends can
+        be worked at once and a pallet never has to pass one already standing."""
+        here = self.fleet.robot_cell[robot]
+        lanes = [
+            lane
+            for lane, sides in self.zip.items()
+            if (sides[-1] or sides[1]) and self.lane_free[lane] <= now
+        ]
+        lanes.sort(key=lambda lane: -len(self.zip[lane][-1]) - len(self.zip[lane][1]))
+        for lane in lanes[:4]:
+            c, end = lane
+            items = [(self.zip[lane][side][0], side) for side in (-1, 1) if self.zip[lane][side]]
+            for load in (items, *([[item] for item in items] if len(items) > 1 else [])):
+                times = self._zip_trip(robot, now, here, c, end, load)
+                if times is None:
+                    continue
+                for cell, side in load:
+                    p = self.pallet_for[cell]
+                    self.zip[lane][side].pop(0)
+                    self.jobs.remove(p)
+                    self.ready_at[p] = times[p]
+                    self.hauled += 1
+                self.pairs += len(load) == 2
+                self.lane_free[lane] = max(times.values())
+                self.setup_done_at = max(self.setup_done_at, self.fleet.free_at[robot])
+                if not self.jobs:
+                    self._close_the_shelf()
+                return True
+        return False
+
+    def _zip_trip(self, robot: int, now: int, here: Cell, c: int, end: str, load: list) -> dict | None:
+        turning = [item for item in load if self.nat[self.pallet_for[item[0]]] != item[1]]
+        if len(turning) > 1:
+            return None  # only a robot holding nothing else can turn a pallet round
+        order = sorted(
+            load,
+            key=lambda item: (
+                item not in turning,
+                self._far(here, self.fleet.pallet_cell[self.pallet_for[item[0]]]),
+            ),
+        )
+        chain = RingChain(self.fleet, robot, now)
+        times = {}
+        try:
+            for cell, side in order:
+                p = self.pallet_for[cell]
+                start, nat = self.fleet.pallet_cell[p], self.nat[p]
                 chain.walk_to((start[0] - nat, start[1]))
                 chain.dock(p)
-                if want != (nat, 0):
-                    # Held on the wrong side to push it in. Take it to the open rows between
-                    # the two blocks of racks, let go, walk round it, and take hold again.
-                    turn_x = start[0] - 2 * nat
-                    if in_footprint(self.lay, (turn_x, TURN_ROW)):
-                        turn_x = self.lay.footprint[0] - 3  # the aisle west of the rings
-                    chain.walk_to((turn_x, TURN_ROW))
-                    chain.undock(p)
-                    out = (turn_x + nat, TURN_ROW)
-                    chain.walk_to((out[0] - want[0], out[1] - want[1]))
-                    chain.dock(p)
-                chain.walk_to(push)
-                chain.leave_here(p)
-                chain.commit()
-            except NoPlan:
-                continue
-            self.hauled += 1
-            self.setup_done_at = max(self.setup_done_at, chain.t)
-            if cell in self.holding:
-                self.holding.remove(cell)
-            if not final:
+                if nat != side:
+                    self._turn(chain, p, start, nat, (side, 0))
+            chain.walk_to((c, 1 if end == "top" else self.lay.bottom))
+            for cell, _ in sorted(load, key=lambda item: item[0][1], reverse=end == "top"):
+                chain.walk_to((c, cell[1]))
+                chain.leave_here(self.pallet_for[cell])
+                times[self.pallet_for[cell]] = chain.t
+            chain.commit()
+        except NoPlan:
+            return None
+        return times
+
+    def _haul(self, robot: int, now: int) -> bool:
+        here = self.fleet.robot_cell[robot]
+        if self.to_clear:
+            if self._clear(robot, now):
                 return True
-            self.jobs.remove(p)
-            self.ready_at[p] = chain.t
-            if not self.jobs:
-                self._close_the_shelf()
-            return True
+        elif any(sides[-1] or sides[1] for sides in self.zip.values()):
+            if self._zip(robot, now):
+                return True
+        else:
+            todo = sorted(
+                filter(self._allowed, self.jobs), key=lambda p: self._far(here, self.fleet.pallet_cell[p])
+            )
+            for p in todo[:6]:
+                start = self.fleet.pallet_cell[p]
+                cell = self.target[p]
+                push = self.lay.push_from[cell]
+                nat = self.nat[p]
+                want = (cell[0] - push[0], cell[1] - push[1])
+                chain = RingChain(self.fleet, robot, now)
+                try:
+                    chain.walk_to((start[0] - nat, start[1]))
+                    chain.dock(p)
+                    if want != (nat, 0):
+                        self._turn(chain, p, start, nat, want)
+                    chain.walk_to(push)
+                    chain.leave_here(p)
+                    chain.commit()
+                except NoPlan:
+                    continue
+                self.hauled += 1
+                self.setup_done_at = max(self.setup_done_at, chain.t)
+                self.jobs.remove(p)
+                self.ready_at[p] = chain.t
+                if not self.jobs:
+                    self._close_the_shelf()
+                return True
         # Nothing to carry from here: get out of everyone's way.
         return here[1] != 0 and self._step_aside(robot, now, self.lay.pockets)
 
@@ -1245,7 +1381,10 @@ def main(argv: list[str] | None = None) -> int:
     moves = sum(1 for a in done if a[2] == "move")
     orders = max(1, solver.fulfilled)
     if solver.hauled:
-        print(f"setup: {solver.hauled} pallets hauled by timestep {solver.setup_done_at}")
+        print(
+            f"setup: {solver.hauled} pallets hauled by timestep {solver.setup_done_at}"
+            + (f", {solver.pairs} trips carried two" if solver.pairs else "")
+        )
     if solver.refilling and args.rings == 2:
         print(
             f"pallets taken to the bottom row and back: {solver.there_and_back}, "
