@@ -18,7 +18,9 @@ CLI = Path("vendor/ti-testbench/cli.mjs")
 @pytest.mark.parametrize("n", [1, 2])
 def test_layout_gives_every_ring_every_sku(n):
     lay = rings.lay_out(BIG, rings.Tuning(rings=n))
-    assert len(lay.slot_sku) == (100 if n == 1 else 175)
+    # One ring: every SKU once, and the doubled SKUs twice. Two rings: 75 SKUs twice, 25 once.
+    assert len(lay.slot_sku) == (100 + rings.Tuning().doubles if n == 1 else 175)
+    assert len(lay.doubles) == (rings.Tuning().doubles if n == 1 else 0)
     for reach in lay.reach:
         assert set(reach) == set(range(BIG.num_skus))
         for stand, cell in reach.values():
@@ -71,13 +73,34 @@ def test_one_ring_refills_its_outer_columns(tmp_path):
     tuning = rings.Tuning(rings=1, inner_endless=True)
     solver = rings.Solver(some_orders(tuning, 200), tuning, rings.lay_out(BIG, tuning))
     solver.solve()
-    assert solver.brought > 20 and solver.taken > 15
+    assert solver.brought > 5 and solver.taken > 15 and solver.mid_lap > 15
+    assert solver.straight_back > 5  # doubled SKUs' pallets come back to their own slots
     assert min(solver.stock) >= 0
+    doubles = solver.lay.doubles
     for side, free in solver.slot_free.items():  # each side keeps its number of empty slots
         standing_twice = sum(
-            len(ps) - 1 for ps in solver.by_ring[0].values() if solver.side.get(ps[0]) == side
+            len(ps) - 1
+            for s, ps in solver.by_ring[0].items()
+            if s not in doubles and solver.side.get(ps[0]) == side
         )
         assert len(free) + standing_twice == 2
+    for s in doubles:
+        assert len(solver.by_ring[0][s]) == 2
+    report = referee_score(solver, tmp_path)
+    assert report["completed"] and report["score"] == solver.done_at, report
+
+
+def test_enclosed_columns_are_replaced(tmp_path):
+    """Tiny capacities for the enclosed SKUs, so that a short run has to dig some out."""
+    tuning = rings.Tuning(rings=1)
+    lay = rings.lay_out(BIG, tuning)
+    enclosed = {s for c, s in lay.slot_sku.items() if c not in lay.open_side}
+    caps = tuple(min(c, 40) if s in enclosed else c for s, c in enumerate(BIG.sku_capacities))
+    wl = rings.staged(Worklist(BIG.robots, BIG.sku_capacities, BIG.pallets, BIG.orders), tuning)
+    wl = Worklist(wl.robots, caps, wl.pallets, wl.orders[:200])
+    solver = rings.Solver(wl, tuning, lay)
+    solver.solve()
+    assert solver.dug > 30
     report = referee_score(solver, tmp_path)
     assert report["completed"] and report["score"] == solver.done_at, report
 

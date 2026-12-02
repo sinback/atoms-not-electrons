@@ -20,10 +20,13 @@ Where this is (one ring: a whole run from the real Big Order passes the referee)
 - Setup is as plain as it can be (`Solver._haul`): one pallet a trip from its rack to its
   slot or its side's lot. A pallet nobody needs yet stays in its rack. Nothing is tuned.
   `staged` skips it: the same worklist with every hauled pallet already in place.
-- Outer columns: robot 4 pushes a full spare into an empty slot, and once the old pallet is
-  picked empty it takes that to the bottom row and parks it as the next spare.
-- Enclosed columns: replaced through the outer slot in the same row (`Solver._dig`).
-- Robot 4 only refills, so four robots pick.
+- All five robots pick. Refilling is done by whichever robot is at the bottom of its lap:
+  it leaves the ring there, does one job, and carries on up (`Solver._job`).
+- The busiest SKUs stand twice (`Tuning.doubles`); an empty one goes to the bottom row and
+  straight back to its own slot. For the other outer SKUs a full spare is pushed into an
+  empty slot first, and the old pallet leaves once it is picked empty, on the trip that
+  next brings a spare to its side if it can wait.
+- Enclosed columns are replaced through the outer slot in the same row (`Solver._dig`).
 - Two rings pick, but don't refill yet.
 
 See docs/analysis/04-comb-bound.md for how the layout was chosen, and
@@ -58,7 +61,8 @@ class Tuning:
     endless: bool = False  # pallets never run out: for bounds only
     nap: int = 2  # timesteps a robot that couldn't plan waits before trying again
     doubles: int = 8  # one ring: how many of the busiest SKUs stand twice
-    lead: int = 90  # bring a spare when the standing stock would last about this many timesteps
+    patience: int = 1  # finished pallets a side may hold before one is taken away on a trip of its own
+    lead: int = 150  # bring a spare when the standing stock would last about this many timesteps
     due: float = 1.5  # a refilled pallet goes straight back if stock is under this many times `lead`'s worth
     dregs: int = 2  # a pallet holding fewer than this, with a fuller one standing, is taken away
     inner_endless: bool = False  # for bounds: pallets in the enclosed columns never run out
@@ -258,9 +262,6 @@ def staged(wl: Worklist, tuning: Tuning) -> Worklist:
     return Worklist(robots, wl.sku_capacities, pallets, wl.orders)
 
 
-RUNNER = 4  # the robot that brings spares and takes empties to the bottom row
-
-
 class RingChain(Chain):
     """A chain that never lets go of a cell with a pallet just as someone else's pallet arrives.
 
@@ -364,6 +365,12 @@ class Solver:
         self.fulfilled = 0
         self.done_at = 0
         self.now = 0
+        self._robot = 0  # the robot the job being planned is for (see `_job`)
+        self._host: Chain | None = None
+        self._snap: tuple | None = None
+        self._pending = None
+        self._touched: set[int] = set()
+        self.mid_lap = 0  # refill jobs done in the middle of a lap
         self.exchanges = 0  # trips that brought a spare up and took a finished pallet down
         self.straight_back = 0  # of `taken`: refilled pallets pushed straight back into a slot
         self.brought = self.taken = self.direct = 0  # spares brought, empties refilled, refilled in place
@@ -469,14 +476,26 @@ class Solver:
         stops.sort(key=lambda st: st[0][1] if st[0][0] == down_x else 100 - st[0][1])
         return stops
 
-    def _lap(self, robot: int, now: int, order: int, ring: int) -> tuple[Chain, list] | None:
-        """One order planned start to finish, or None if it can't be planned now."""
+    def _lap(self, robot: int, now: int, order: int, ring: int, job: bool = False) -> tuple | None:
+        """One order planned start to finish, or None if it can't be planned now. With `job`,
+        a refill job is fitted in at the bottom of the ring, between the way down and the way
+        up, if there is one and it doesn't touch a pallet this lap still has to pick from.
+        Returns (chain, stops, what to record for the job or None)."""
         stops = self._stops(order, ring)
         if stops is None:
             return None
+        down_x = self.lay.down[ring]
         chain = RingChain(self.fleet, robot, now)
+        pending = None
         try:
-            for stand, cell, n, p in stops:
+            for k, (stand, cell, n, p) in enumerate(stops):
+                if job and pending is None and stand[0] != down_x:
+                    job = False
+                    if self._job(robot, now, host=chain):
+                        if self._touched & {q for _, _, _, q in stops[k:]}:
+                            chain.restore(self._snap)
+                        else:
+                            pending = self._pending
                 chain.walk_to(stand, stay=n)
                 if chain.t < self.ready_at[p]:
                     chain.wait_until(self.ready_at[p])
@@ -489,7 +508,7 @@ class Solver:
             chain.act("fulfill", (0, 0))
         except NoPlan:
             return None
-        return chain, stops
+        return chain, stops, pending
 
     def _pick(self, robot: int, now: int) -> bool:
         best = None
@@ -502,9 +521,16 @@ class Solver:
                 if best is None or cost < best[0]:
                     best = (cost, *planned, order, ring)
         if best is None:
+            # No order can be planned. If that is for want of stock, go and see to it.
+            if self.refilling and self._job(robot, now):
+                return True
             # Left somewhere in the ring by setup, with nothing it can plan: go and rest on row 0.
             return self.fleet.robot_cell[robot][1] != 0 and self._step_aside(robot, now, self.lay.pockets)
-        _, chain, stops, order, ring = best
+        _, chain, stops, pending, order, ring = best
+        if self.refilling:
+            with_job = self._lap(robot, now, order, ring, job=True)
+            if with_job is not None and with_job[2] is not None:
+                chain, stops, pending = with_job
         picked_at = {cell: t for t, kind, cell in chain.acts if kind == "pick"}  # the last pick of each
         try:
             chain.commit()
@@ -515,7 +541,12 @@ class Solver:
             self.stock[p] -= n
             self.left[self.sku[p]] -= n
             self.last_pick[p] = max(self.last_pick[p], picked_at[cell])
-            self._maybe_retire(ring, p)
+        if pending is not None:
+            pending()
+            self.mid_lap += 1
+        for _, _, _, p in stops:
+            if p in self.place:
+                self._maybe_retire(ring, p)
         self.fulfilled += 1
         self.done_at = max(self.done_at, chain.t)
         return True
@@ -564,44 +595,45 @@ class Solver:
                 continue
             slot = max(self.slot_free[side], key=lambda c: c[1])  # the lowest: nearest the bottom row
             lot_cell = self.fleet.pallet_cell[p]
-            chain = RingChain(self.fleet, RUNNER, now)
+            chain = self._job_chain(now)
             try:
                 chain.walk_to((lot_cell[0] + side, lot_cell[1]))
                 chain.dock(p)
                 chain.walk_to(self._beside(slot))
                 chain.leave_here(p)
             except NoPlan:
+                self._undo(chain)
                 continue
             # Don't go back down empty-handed: take away a pallet that is finished with on
-            # this side, the nearest to where the runner now stands, on the same trip.
+            # this side, the nearest to where the robot now stands, on the same trip.
             arrived = chain.t
             snap = chain.snapshot()
             also = None
             waiting = [q for q in self.retiring if self.side[q] == side]
             for q in sorted(waiting, key=lambda q: abs(self.place[q][1] - slot[1])):
                 try:
-                    also = (q, *self._take_steps(chain, q, vacated=lot_cell, used=slot))
+                    also = (q, *self._take_steps(chain, q, vacated=lot_cell, used=slot), chain.t)
                     break
                 except NoPlan:
                     chain.restore(snap)
-            try:
-                chain.commit()
-            except NoPlan:
-                continue
-            self.parked[s].remove(p)
-            self.lot_free[side].append(lot_cell)
-            self.lot_free[side].sort(key=self.lay.lots[side].index)
-            self.slot_free[side].remove(slot)
-            self.place[p] = slot
-            self.ready_at[p] = arrived
-            self.by_ring[0][s].append(p)
-            for q in self.by_ring[0][s]:
-                self._maybe_retire(0, q)
-            self.brought += 1
-            if also:
-                self._took(*also, chain.t)
-                self.exchanges += 1
-            return True
+
+            def done(s=s, p=p, side=side, slot=slot, lot_cell=lot_cell, arrived=arrived, also=also) -> None:
+                self.parked[s].remove(p)
+                self.lot_free[side].append(lot_cell)
+                self.lot_free[side].sort(key=self.lay.lots[side].index)
+                self.slot_free[side].remove(slot)
+                self.place[p] = slot
+                self.ready_at[p] = arrived
+                self.by_ring[0][s].append(p)
+                for q in self.by_ring[0][s]:
+                    self._maybe_retire(0, q)
+                self.brought += 1
+                if also:
+                    self._took(*also)
+                    self.exchanges += 1
+
+            if self._finish(chain, done, {also[0]} if also else set()):
+                return True
         return False
 
     def _make_room(self, side: int) -> None:
@@ -668,14 +700,28 @@ class Solver:
     def _take(self, now: int) -> bool:
         """A trip only to take a finished pallet away: when no spare is wanted anywhere."""
         for p in sorted(self.retiring, key=lambda p: self.last_pick[p]):
-            chain = RingChain(self.fleet, RUNNER, now)
+            # A finished pallet that isn't in anyone's way can wait for the trip that next
+            # brings a spare to its side, and go down on that. One that holds the side's last
+            # empty slot, or a doubled SKU's (its own slot is waiting for it), goes now.
+            side = self.side[p]
+            waiting = sum(1 for q in self.retiring if self.side[q] == side)
+            if (
+                self.sku[p] not in self.lay.doubles
+                and self.slot_free[side]
+                and waiting <= self.tuning.patience
+            ):
+                continue
+            chain = self._job_chain(now)
             try:
                 goal, back = self._take_steps(chain, p)
-                chain.commit()
             except NoPlan:
+                self._undo(chain)
                 continue
-            self._took(p, goal, back, chain.t)
-            return True
+            at = chain.t
+            if self._finish(
+                chain, lambda p=p, goal=goal, back=back, at=at: self._took(p, goal, back, at), {p}
+            ):
+                return True
         return False
 
     def _refill_in_place(self, now: int) -> bool:
@@ -688,7 +734,7 @@ class Solver:
             if p not in self.side or self.stock[p] >= self.most[s] or self.left[s] <= self.stock[p]:
                 continue
             slot, side = self.place[p], self.side[p]
-            chain = RingChain(self.fleet, RUNNER, now)
+            chain = self._job_chain(now)
             try:
                 chain.walk_to(self._beside(slot))
                 chain.wait_until(self.last_pick[p] + 1)
@@ -696,13 +742,18 @@ class Solver:
                 chain.walk_to((slot[0] + 2 * side, 39))
                 chain.walk_to(self._beside(slot))
                 chain.leave_here(p)
-                chain.commit()
             except NoPlan:
+                self._undo(chain)
                 continue
-            self.stock[p] = self.cap[p]
-            self.ready_at[p] = chain.t
-            self.direct += 1
-            return True
+            at = chain.t
+
+            def done(p=p, at=at) -> None:
+                self.stock[p] = self.cap[p]
+                self.ready_at[p] = at
+                self.direct += 1
+
+            if self._finish(chain, done, {p}):
+                return True
         return False
 
     def _from_rack(self, chain: Chain, p: int, want: Cell) -> None:
@@ -718,6 +769,19 @@ class Solver:
             out = (start[0] - nat, TURN_ROW)
             chain.walk_to((out[0] - want[0], out[1] - want[1]))
             chain.dock(p)
+
+    def _into_rack(self, chain: Chain, p: int, cell: Cell, held: Cell) -> None:
+        """Push a pallet the robot holds on its `held` side into an empty rack cell, turning
+        it round in the open rows first if the rack is entered from the other side."""
+        nat = natural_side(Position(*cell))
+        if held != (nat, 0):
+            chain.walk_to((cell[0] - 2 * nat, TURN_ROW))
+            out = (chain.pos[0] + held[0], chain.pos[1] + held[1])
+            chain.undock(p)
+            chain.walk_to((out[0] - nat, out[1]))
+            chain.dock(p)
+        chain.walk_to((cell[0] - nat, cell[1]))
+        chain.leave_here(p)
 
     def _dig(self, now: int) -> bool:
         """Replace a pallet in an enclosed column, through the outer slot in the same row.
@@ -759,6 +823,8 @@ class Solver:
                     goal = self.junk_free[0]
                 elif len(self.lot_free[side]) > 1:
                     goal = self.lot_free[side][-1]
+                else:
+                    goal = f.pallet_cell[p]  # nowhere nearer: the rack cell the new one leaves
                 if goal is not None:
                     new = p
                     break
@@ -770,7 +836,8 @@ class Solver:
             near, far, corridor = xs + side, xs + 2 * side, xs - side
             d = 1 if y > TOP + 2 else -1
             q = occupant.get((xs, y))
-            chain = RingChain(f, RUNNER, now)
+            chain = self._job_chain(now)
+            q_back = 0
             try:
                 if staged_at:
                     chain.walk_to(self.lay.push_from[staged_at])
@@ -809,32 +876,50 @@ class Solver:
                     q_back = chain.t
                 chain.walk_to((far, y + d))
                 chain.dock(old)
-                chain.walk_to(self.lay.push_from[goal])
-                chain.leave_here(old)
-                chain.commit()
+                if goal in self.lay.push_from:
+                    chain.walk_to(self.lay.push_from[goal])
+                    chain.leave_here(old)
+                else:
+                    self._into_rack(chain, old, goal, (-side, 0))
             except NoPlan:
+                self._undo(chain)
                 continue
-            self.others[s].remove(new)
-            self.others[s].append(old)
-            self.spent[old] = goal
-            if self.spent.pop(new, None):
-                self.stock[new] = self.cap[new]
-            self.by_ring[0][s] = [new]
-            del self.place[old]
-            self.place[new] = inner
-            self.ready_at[new] = new_in
-            if q is not None:
-                self.ready_at[q] = q_back
-            if new in self.parked[s]:
-                self.parked[s].remove(new)
-            elif used:
-                pass  # the old pallet takes the cell the used one waited in
-            elif goal in self.junk_free:
-                self.junk_free.remove(goal)
-            else:
-                self.lot_free[side].remove(goal)
-            self.dug += 1
-            return True
+
+            def done(
+                s=s,
+                side=side,
+                old=old,
+                new=new,
+                goal=goal,
+                used=used,
+                inner=inner,
+                q=q,
+                new_in=new_in,
+                q_back=q_back,
+            ) -> None:
+                self.others[s].remove(new)
+                self.others[s].append(old)
+                self.spent[old] = goal
+                if self.spent.pop(new, None):
+                    self.stock[new] = self.cap[new]
+                self.by_ring[0][s] = [new]
+                del self.place[old]
+                self.place[new] = inner
+                self.ready_at[new] = new_in
+                if q is not None:
+                    self.ready_at[q] = q_back
+                if new in self.parked[s]:
+                    self.parked[s].remove(new)
+                elif used:
+                    pass  # the old pallet takes the cell the used one waited in
+                elif goal in self.junk_free:
+                    self.junk_free.remove(goal)
+                elif goal in self.lot_free[side]:
+                    self.lot_free[side].remove(goal)
+                self.dug += 1
+
+            if self._finish(chain, done, {old, new} | ({q} if q is not None else set())):
+                return True
         return False
 
     def _rescue(self) -> None:
@@ -848,13 +933,37 @@ class Solver:
             if have < self.most[s] and self.left[s] > have:
                 self.retiring.add(min(live, key=lambda p: self.stock[p]))
 
-    def _run(self, now: int) -> bool:
-        self._rescue()
-        if self._bring(now) or self._take(now) or self._dig(now) or self._refill_in_place(now):
+    # A refill job is planned either on a chain of its own or in the middle of a lap, when the
+    # robot is at the bottom of the ring anyway. The four job methods above don't know which:
+    # they ask `_job_chain` for the chain, and hand `_finish` what to record once it is booked.
+
+    def _job_chain(self, now: int) -> Chain:
+        return self._host if self._host is not None else RingChain(self.fleet, self._robot, now)
+
+    def _undo(self, chain: Chain) -> None:
+        if chain is self._host:
+            chain.restore(self._snap)
+
+    def _finish(self, chain: Chain, done, touched: set[int]) -> bool:
+        if chain is self._host:
+            self._pending, self._touched = done, touched
             return True
-        # Nothing to do: wait on the floor west of the ring, below it, out of everyone's way.
-        park = (self.lay.down[0] - 3, self.lay.bottom + 2)
-        return self.fleet.robot_cell[RUNNER] != park and self._step_aside(RUNNER, now, [park])
+        try:
+            chain.commit()
+        except NoPlan:
+            return False
+        done()
+        return True
+
+    def _job(self, robot: int, now: int, host: Chain | None = None) -> bool:
+        """Plan one refill job for this robot, the most pressing there is. With `host`, its
+        steps are added to that chain and `self._pending` is what to record after the commit."""
+        self._robot, self._host, self._pending, self._touched = robot, host, None, set()
+        self._snap = host.snapshot() if host is not None else None
+        self._rescue()
+        ok = self._bring(now) or self._take(now) or self._dig(now) or self._refill_in_place(now)
+        self._host = None
+        return ok
 
     def _step_aside(self, robot: int, now: int, goals: list[Cell]) -> bool:
         chain = RingChain(self.fleet, robot, now)
@@ -875,12 +984,7 @@ class Solver:
             for r in robots:
                 if f.free_at[r] > now or self.sleep[r] > now:
                     continue
-                if self.jobs:
-                    acted = self._haul(r, now)
-                elif self.refilling and r == RUNNER:
-                    acted = self._run(now)
-                else:
-                    acted = self._pick(r, now)
+                acted = self._haul(r, now) if self.jobs else self._pick(r, now)
                 if acted:
                     idle_since = now
                 else:
@@ -937,7 +1041,7 @@ def main(argv: list[str] | None = None) -> int:
     if solver.refilling:
         print(
             f"spares brought {solver.brought}, empties refilled {solver.taken} "
-            f"({solver.exchanges} on the trip that brought a spare), "
+            f"({solver.exchanges} on the trip that brought a spare), {solver.mid_lap} jobs done mid-lap, "
             f"{solver.straight_back} straight back in, refilled in place "
             f"{solver.direct}, enclosed pallets replaced {solver.dug}"
             + ("; ENCLOSED PALLETS ENDLESS" if solver.tuning.inner_endless else "")
