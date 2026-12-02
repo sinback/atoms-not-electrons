@@ -124,6 +124,7 @@ class Tuning:
     # (lower goes sooner). Empty means no nudging. Found by fleet.setup_search.
     haul_keys: tuple[float, ...] = ()
     step_prefer: float = 0.0  # extra cost of a rider that could not be delivered by stepping in
+    top_first: float = 0.0  # setup: extra cost per shelf row of depth, so far rows are filled first
     step_in: bool = False  # in setup, deliver a side pallet by stepping into the empty slot beside its own
     haul_extra: int = 2  # setup: how many more pallets (0 to 2) a robot takes along on one haul
     self_refill: bool = True  # narrow lanes: a picker facing an empty pallet refills it itself
@@ -367,10 +368,13 @@ class Solver:
             return any(pr.end == INF for pr in f.rests.get(cell, ()))
 
         keys = self.tuning.haul_keys
+        top_first = self.tuning.top_first
 
         def distance(p: int) -> float:
             x, y = f.pallet_cell[p]
-            return abs(x - rx) + abs(y - ry) + (keys[p] if keys else 0.0)
+            # top_first: fill the far rows first, so a loaded robot walks up through rows
+            # that are still empty instead of round the ends of rows that are already walls.
+            return abs(x - rx) + abs(y - ry) + (keys[p] if keys else 0.0) + top_first * self.slot[p][1]
 
         tried = 0
         for pallet in sorted(self.jobs, key=lambda p: (not self._in_zone(p), distance(p))):
@@ -461,6 +465,7 @@ class Solver:
                 # robot's side of its own is already filled, it can't be delivered by stepping in.
                 if self.tuning.step_in and resting((tx + self._aisle(q), ty)):
                     nudge += self.tuning.step_prefer
+                nudge += self.tuning.top_first * ty
                 return abs(qx - hx) + abs(qy - hy) + match * (abs(tx - fx) + abs(ty - fy)) + nudge
 
             near = sorted(self.jobs, key=cost)
