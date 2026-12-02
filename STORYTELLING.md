@@ -529,6 +529,51 @@ A floor, for scale: 6,986 cells of pallet distance at three pallets a trip, plus
 
 Lesson: when one part of a problem is deterministic and cheap to score, cut it out and optimise it alone. We spent days judging everything through one noisy number.
 
+### Refilling, re-measured: it is 12.6% of the score, and most of a trip is inside the shelf
+
+On 3 December sinback came back to refilling with yesterday's question, "are the pallets the agents?", and asked three things about the 36,096 file. Answering them overturned a number we had quoted for days.
+
+**Refilling costs about 4,600 timesteps, not 3%.** With pallets that never run out the solver scores 31,919 on every seed, against a mean of 36,533 over six seeds as it is. The 3% was measured when robot 4 did nothing but refill, so taking refills away only removed the pickers' waiting. Since robot 4 picks whenever it is free, every timestep of refilling is a timestep of picking lost. Nobody re-measured after that change, and the day before this entry we wrote that no ceiling in the design was as large as the thousand timesteps separating us from #18. Lesson: a bound belongs to the design it was measured on. When the design changes, the bound is stale.
+
+**Where a refill trip goes** (`fleet/analysis/refill_time.py`, on the 36,096 file). Robot 4 makes all 117 trips and spends 52.5% of its time after setup on them. Of a trip's 154 timesteps, 35 are the walk to the first pallet, 26 collecting the others and getting out of the lane, 25 down to the bottom row, 27 back up, 24 putting each pallet away, and 17 docking, re-gripping and walking back to picking. So about 100 are spent inside the shelf and only about 52 on the journey. Every multi-pallet trip takes its pallets from a single row, on average 11 columns apart.
+
+**Two ideas measured and set aside the same morning.** Head-on swaps on by default: 306 timesteps worse over 16 seeds (standard error 68), though every other setting was fitted with them off, so we hold that loosely. "Temporary wall destruction", meaning doorways through the shelf rows: letting empty robots walk through shelf pallets shortens the walk to the first pallet only from 35 to 30 and does not move the score, because that walk is distance along a 54-cell shelf, not detour. Pickers gain nothing from doorways either: all 1,000 orders are picked within one lane, which is what the alternating rows were designed for.
+
+**The bus stop.** sinback's idea: a pallet that is running low advertises it; a picker already walking that way carries it to the end of its row and sets it down there, where it can still be picked from; the refiller collects from the row ends and never works inside the shelf. Each row has 4 to 9 empty slots at one end beside a corridor, so the stops already exist. Before building, a bound (`fleet/analysis/bound_busstop.py`): a refill trip costs only the walk to the row end, three timesteps to dock, the journey down and back, and three to undock; the pickers' part is free; pallets are unavailable only while the refiller has them.
+
+| Six seeds | Mean score | Orders picked by robot 4 |
+|---|---|---|
+| As it is | 36,533 | about 115 |
+| Bus-stop bound | 34,413 | about 141 |
+
+About 2,100 timesteps, the largest bound we have measured for anything short of removing refills altogether. The pickers' share is not free in reality: perhaps 8 timesteps per pallet for the two legs, around 2,200 robot-timesteps or 440 of score, and a picker carrying a pallet fills both cells of its lane. But even a third of the bound would pass the two scores above us.
+
+**What the bound is made of, and what it can afford.** Three follow-ups the same morning:
+
+- *The busiest pallets are already at the row ends* (SKU 0 is one column in, SKU 1 two; the median refill is three columns in). So the 100 timesteps a trip spends inside the shelf are not walking along rows. They are gripping: 573 dockings for 269 refills, because to carry three the robot pulls each pallet into the lane, sets it down and takes it again on a side, and reverses that to put it back.
+- *A fixed cluster does not work.* If the three most-refilled pallets of each row always travel together from one cell, the mean score is 36,469 when full ones are topped up and 37,200 when only low ones go (139 trips, up from 117), against 36,533. The pallets that are low at any moment are rarely the same three. The bound's 2,100 comes from docking *whichever* three are low at once, which needs pallets that move to the stop.
+- *How much carrying it can afford.* The bound charged the pickers nothing. Charging the lane's picker a toll of standing still, per pallet, when it goes to the stop and again when it returns:
+
+| Toll per pallet, each way | Mean score (six seeds) |
+|---|---|
+| As it is, no bus stop | 36,533 |
+| 0 | 34,413 |
+| 6 | 35,024 |
+| 10 | 35,430 |
+| 15 | 35,807 |
+| 25 | 37,021 |
+
+Each timestep of toll costs about 100 of score, and the idea breaks even at about 21 timesteps per pallet each way. Pulling a pallet out, carrying it a few columns the way the picker was going, and pushing it into a stop slot is about 4 actions plus some awkwardness, so there is room.
+
+**A first build that lost: the gap.** The stop needs a place where a robot has a pallet to its north, west and east at once. An empty slot in a row is such a place: a robot standing in it has the neighbouring slots on its two sides. So step one was to leave one slot empty near the busy end of every row, put the row's two busiest pallets either side of it, and let the refiller dock them by stepping in (`Tuning.gap`, off by default). It did what it was meant to do to the gripping: dockings after setup fell from 1,146 to 828 and walking round pallets from 308 timesteps to 74. And the score got worse, over 8 seeds:
+
+| | Against today |
+|---|---|
+| The gap layout alone, pallets gripped the old way | +339 (standard error 160) |
+| Plus docking from the gap | +823, then +601 after a fix |
+
+Two causes we could measure. The layout: spreading the two busiest SKUs either side of an empty slot costs the pickers about 2 timesteps per order along the lane and 1 in row switches. And the order of the trip: the first version returned the gap pallets last, so SKUs 0, 1, 2 and 4 were away for 108 timesteps per refill instead of 83; returning them first recovered about 220 of the loss but not the rest. The bound never saw either cost, because in the bound the pallets never moved and the stop was nowhere in particular. A bound that leaves out the geometry is a bound on the idea, not on any build of it.
+
 ### Checked against numbers we already had: placing SKUs that go together
 
 While brainstorming narrower lanes, sinback proposed crunching the order list to place SKUs that are ordered together next to each other, so that a robot could grab both from one spot. Two parts of that needed correcting, and one part was already measured.

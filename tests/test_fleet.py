@@ -53,6 +53,13 @@ def test_the_full_run_scores_what_we_claim(tmp_path: Path) -> None:
     solver = Solver(load_worklist(REPO / "worklists/BIG_ORDER.txt"))
     solver.skip_log = []  # the analysis log (fleet/analysis/) must not change the run
     solution = tmp_path / "fleet_lanes.txt"
+    # Stopping and resuming, and going back to a snapshot, must not change the run at all
+    # (fleet/checkpoint.py depends on it). So the claimed score is reached the hard way:
+    # stop, save, run on, abandon that and go back, then finish.
+    solver.solve(until=30000)
+    snapshot = solver.snapshot()
+    solver.solve(until=31000)
+    solver.restore(snapshot)
     solution.write_text(solver.solve().solution_text())
     report = referee(solution)
     assert report["error"] is None
