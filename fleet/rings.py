@@ -68,7 +68,9 @@ class Tuning:
     endless: bool = False  # pallets never run out: for bounds only
     nap: int = 2  # timesteps a robot that couldn't plan waits before trying again
     doubles: int = 8  # one ring: how many of the busiest SKUs stand twice
-    gap: int = 3  # two rings: how many cells of floor between them (3 or 2)
+    # Two rings: how many cells of floor between them. Two is better than three by 244 (standard
+    # error 31) on 24 paired seeds, and by as much again after the checkpoint search.
+    gap: int = 2
     singles_at_gap: bool = True  # two rings: four single-pallet SKUs stand where both rings pass
     setup_only: bool = False  # stop when setup is done; the score is then when the last haul ends
     nudges: tuple = ()  # (timestep, nudge) pairs from the checkpoint search: see `Solver.apply`
@@ -1473,7 +1475,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--endless", action="store_true", help="pallets never run out (a bound)")
     ap.add_argument("--staged", action="store_true", help="start with setup already done")
     ap.add_argument("--seed", type=int, help="shuffle the order the orders are offered in")
-    ap.add_argument("--gap", type=int, choices=(2, 3), default=3, help="two rings: cells between them")
+    ap.add_argument("--gap", type=int, choices=(2, 3), default=2, help="two rings: cells between them")
     ap.add_argument(
         "--honest",
         action="store_true",

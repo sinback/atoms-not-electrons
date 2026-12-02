@@ -20,11 +20,11 @@ CLI = Path("vendor/ti-testbench/cli.mjs")
 def test_layout_gives_every_ring_what_it_can(n):
     lay = rings.lay_out(BIG, rings.Tuning(rings=n))
     # One ring: every SKU once, and the doubled SKUs twice. Two rings: 99 slots each (the top
-    # slot of each outer column that faces the gap stays empty) and four at the top of the gap.
-    assert len(lay.slot_sku) == (100 + rings.Tuning().doubles if n == 1 else 99 + 99 + 4)
+    # slot of each outer column that faces the gap stays empty) and two at the top of the gap.
+    assert len(lay.slot_sku) == (100 + rings.Tuning().doubles if n == 1 else 99 + 99 + 2)
     assert len(lay.doubles) == (rings.Tuning().doubles if n == 1 else 0)
     singles = {s for s in range(BIG.num_skus) if len(BIG.pallets_by_sku[s]) == 1}
-    assert set(lay.shared.values()) <= singles and len(lay.shared) == (0 if n == 1 else 4)
+    assert set(lay.shared.values()) <= singles and len(lay.shared) == (0 if n == 1 else 2)
     for ring in range(n):
         skus = {s for cell, s in lay.slot_sku.items() if lay.ring_of[cell] in (ring, -1)}
         # Ring A reaches everything; ring B everything but the one single that stands in ring A.
@@ -318,5 +318,19 @@ def test_a_two_cell_gap_takes_two_singles_and_still_passes_the_referee(tmp_path)
     solver = rings.Solver(wl, tuning, lay)
     solver.solve()
     assert solver.there_and_back > 20
+    report = referee_score(solver, tmp_path)
+    assert report["completed"] and report["score"] == solver.done_at, report
+
+
+def test_a_three_cell_gap_takes_four_singles_and_still_passes_the_referee(tmp_path):
+    """The wider gap, no longer the default: its middle column is the way down for the two
+    singles that stand on row 0."""
+    tuning = rings.Tuning(rings=2, gap=3)
+    lay = rings.lay_out(BIG, tuning)
+    assert lay.up[0] + 6 == lay.down[1]
+    assert len(lay.shared) == 4 and {cell[1] for cell in lay.shared} == {0, rings.TOP}
+    wl = Worklist(BIG.robots, BIG.sku_capacities, BIG.pallets, BIG.orders[:10])
+    solver = rings.Solver(wl, tuning, lay)
+    solver.solve()
     report = referee_score(solver, tmp_path)
     assert report["completed"] and report["score"] == solver.done_at, report
