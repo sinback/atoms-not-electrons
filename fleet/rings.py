@@ -71,6 +71,7 @@ class Tuning:
     # Two rings: how many cells of floor between them. Two is better than three by 244 (standard
     # error 31) on 24 paired seeds, and by as much again after the checkpoint search.
     gap: int = 2
+    rows: int = ROWS  # two rings: slots in each column. 25 is the fewest that hold every SKU.
     singles_at_gap: bool = True  # two rings: four single-pallet SKUs stand where both rings pass
     setup_only: bool = False  # stop when setup is done; the score is then when the last haul ends
     nudges: tuple = ()  # (timestep, nudge) pairs from the checkpoint search: see `Solver.apply`
@@ -153,7 +154,7 @@ def lay_out(wl: Worklist, tuning: Tuning) -> Layout:
         # pallet of the busiest SKUs that have one. Nothing is spare: a low pallet goes to
         # the bottom row and comes back while the other ring's stands in for it.
         x0 = 44 if tuning.x0 is None else tuning.x0
-        rows = ROWS
+        rows = tuning.rows
         by_load = sorted(range(n), key=lambda s: -load[s])
         # Four of the five single-pallet SKUs stand at the top of the gap, where robots of
         # both rings pass on the row above: two in the gap's outer cells and two on row 0
