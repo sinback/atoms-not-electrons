@@ -41,6 +41,7 @@ See docs/analysis/04-comb-bound.md for how the layout was chosen, and
 from __future__ import annotations
 
 import argparse
+import copy
 import math
 import random
 from collections import Counter
@@ -68,6 +69,8 @@ class Tuning:
     nap: int = 2  # timesteps a robot that couldn't plan waits before trying again
     doubles: int = 8  # one ring: how many of the busiest SKUs stand twice
     singles_at_gap: bool = True  # two rings: four single-pallet SKUs stand where both rings pass
+    setup_only: bool = False  # stop when setup is done; the score is then when the last haul ends
+    nudges: tuple = ()  # (timestep, nudge) pairs from the checkpoint search: see `Solver.apply`
     seed: int | None = None  # shuffles the order the orders are offered in: for comparing settings fairly
     patience: int = 1  # finished pallets a side may hold before one is taken away on a trip of its own
     lead: int = 150  # bring a spare when the standing stock would last about this many timesteps
@@ -497,6 +500,12 @@ class Solver:
         self.brought = self.taken = self.direct = 0  # spares brought, empties refilled, refilled in place
         self.refilling = not self.tuning.endless
         self.refills_of = Counter()  # two rings: how often each pallet went to the bottom row
+        # The clock and what the checkpoint search needs (fleet/checkpoint.py): kept here, not
+        # in `solve`, so that a run can stop, be saved, be restored and carry on.
+        self.idle_since = 0
+        self.schedule = [(int(t), tuple(nudge)) for t, nudge in self.tuning.nudges]  # nudges still to come
+        self.rank = 0  # the next choice (of order, corridor end or pallet to clear) is this far from the best
+        self.no_job = 0  # this many laps carry no refill job
         self.orders_by_ring = [0] * len(self.by_ring)
         self.blocking: set[int] = set()  # two rings: pallets an unplannable order is short of
         self.there_and_back = 0  # two rings: pallets taken to the bottom row and straight back
@@ -542,7 +551,9 @@ class Solver:
         One that faces west waits on the floor west of ring A; one that faces east, in the
         gap. Each is set down held from the side it will be picked up from again."""
         here = self.fleet.robot_cell[robot]
-        for p in sorted(self.to_clear, key=lambda p: self._far(here, self.fleet.pallet_cell[p]))[:6]:
+        nearest = sorted(self.to_clear, key=lambda p: self._far(here, self.fleet.pallet_cell[p]))
+        skip, self.rank = min(self.rank, max(0, len(nearest) - 1)), 0
+        for p in nearest[skip : skip + 6]:
             start, nat = self.fleet.pallet_cell[p], self.nat[p]
             hold_x = self.lay.down[0] - 2 if nat == 1 else self.lay.up[0] + 2
             for y in sorted(self.hold_rows[nat], key=lambda y: abs(y - start[1]))[:3]:
@@ -579,7 +590,8 @@ class Solver:
             if (sides[-1] or sides[1]) and self.lane_free[lane] <= now
         ]
         lanes.sort(key=lambda lane: -len(self.zip[lane][-1]) - len(self.zip[lane][1]))
-        for lane in lanes[:4]:
+        skip, self.rank = min(self.rank, max(0, len(lanes) - 1)), 0
+        for lane in lanes[skip : skip + 4]:
             c, end = lane
             items = [(self.zip[lane][side][0], side) for side in (-1, 1) if self.zip[lane][side]]
             for load in (items, *([[item] for item in items] if len(items) > 1 else [])):
@@ -748,15 +760,19 @@ class Solver:
         return chain, stops, pending
 
     def _pick(self, robot: int, now: int) -> bool:
-        best = None
+        found = []
         for order in self.waiting[: self.tuning.look]:
             for ring in range(len(self.lay.reach)):
                 planned = self._lap(robot, now, order, ring)
-                if planned is None:
-                    continue
-                cost = planned[0].t - self.size[order]  # everything but the picks themselves
-                if best is None or cost < best[0]:
-                    best = (cost, *planned, order, ring)
+                if planned is not None:
+                    cost = planned[0].t - self.size[order]  # everything but the picks themselves
+                    found.append((cost, len(found), order, ring, planned))  # ties: the first found
+        best = None
+        if found:
+            found.sort(key=lambda entry: entry[:2])
+            cost, _, order, ring, planned = found[min(self.rank, len(found) - 1)]
+            self.rank = 0
+            best = (cost, *planned, order, ring)
         if best is None:
             # No order can be planned. If that is for want of stock, go and see to it.
             if self.refilling and len(self.by_ring) > 1:
@@ -769,7 +785,9 @@ class Solver:
             # Left somewhere in the ring by setup, with nothing it can plan: go and rest on row 0.
             return self.fleet.robot_cell[robot][1] != 0 and self._step_aside(robot, now, self.lay.pockets)
         _, chain, stops, pending, order, ring = best
-        if self.refilling:
+        if self.no_job:
+            self.no_job -= 1
+        elif self.refilling:
             with_job = self._lap(robot, now, order, ring, job=True)
             if with_job is not None and with_job[2] is not None:
                 chain, stops, pending = with_job
@@ -1322,25 +1340,106 @@ class Solver:
 
     # -- the clock -------------------------------------------------------------
 
-    def solve(self) -> Fleet:
+    def solve(self, give_up_at: int = 10**9, until: int | None = None) -> Fleet:
+        """Run to the end. Raises RuntimeError if stuck, or if still going at `give_up_at`.
+
+        With `until`, stop as soon as the clock reaches that timestep, before anything is
+        planned at it. Calling `solve` again carries on exactly as if it had not stopped."""
         f = self.fleet
         robots = range(len(self.wl.robots))
-        now, idle_since = self.now, 0
-        while self.waiting:
+        now = self.now
+        while not self.finished():
+            self.now = now
+            while self.schedule and self.schedule[0][0] <= now:
+                self.apply(self.schedule.pop(0)[1])
+            if until is not None and now >= until:
+                return f
             for r in robots:
                 if f.free_at[r] > now or self.sleep[r] > now:
                     continue
                 acted = self._haul(r, now) if self.jobs else self._pick(r, now)
                 if acted:
-                    idle_since = now
+                    self.idle_since = now
                 else:
                     self.sleep[r] = now + self.tuning.nap
-            if now - idle_since > 600 and all(f.free_at[r] <= now for r in robots):
+                if self.finished():
+                    break
+            if now - self.idle_since > 600 and all(f.free_at[r] <= now for r in robots):
                 raise RuntimeError(f"stuck at timestep {now}: {self.fulfilled} orders done")
+            if now > give_up_at:
+                raise RuntimeError(f"still running at timestep {now}: {self.fulfilled} orders done")
             now = max(now + 1, min(max(f.free_at[r], self.sleep[r]) for r in robots))
         self.now = now
-        f.cutoff = self.done_at
+        f.cutoff = self.score()
         return f
+
+    # -- the checkpoint search's contract (fleet/checkpoint.py) ---------------------------
+
+    # Never changed after `__init__`, so shared between a solver and its snapshots.
+    FIXED = (
+        *("wl", "tuning", "fleet", "lay", "target", "items", "size", "sku", "cap", "most", "rate", "nat"),
+        "pallet_for",
+    )
+
+    def finished(self) -> bool:
+        if self.tuning.setup_only:
+            return not self.jobs
+        return not self.waiting
+
+    def score(self) -> int:
+        return self.setup_done_at if self.tuning.setup_only else self.done_at
+
+    def solution_text(self) -> str:
+        return self.fleet.solution_text()
+
+    def advance(self, until: int | None = None, give_up_at: int = 10**9) -> bool:
+        """Run on to timestep `until` (None: to the end). False if the run got stuck or ran too long."""
+        try:
+            self.solve(give_up_at=give_up_at, until=until)
+        except RuntimeError:
+            return False
+        return True
+
+    def snapshot(self) -> tuple[dict, dict]:
+        state = {k: v for k, v in self.__dict__.items() if k not in self.FIXED}
+        return copy.deepcopy(state), self.fleet.snapshot(self.now)
+
+    def restore(self, snapshot: tuple[dict, dict]) -> None:
+        state, fleet = snapshot
+        self.__dict__.update(copy.deepcopy(state))
+        self.fleet.restore(fleet)
+
+    def nudge(self, rng: random.Random) -> tuple:
+        """Make one decision differently from here on, chosen at random. Returns it, for `apply`."""
+        kind = rng.choice(["nap", "nap", "rank", "rank", "no_job"])
+        if kind == "nap":
+            choice = ("nap", rng.randrange(len(self.wl.robots)), rng.choice([1, 2, 3, 5, 8, 13]))
+        elif kind == "rank":
+            choice = ("rank", rng.choice([1, 1, 2, 3]))
+        else:
+            choice = ("no_job", rng.choice([1, 2, 5]))
+        self.apply(choice)
+        return choice
+
+    def apply(self, nudge: tuple) -> None:
+        """One decision made differently:
+
+        - ("nap", robot, n): that robot does nothing for n timesteps once it is next free;
+        - ("rank", k): the next choice made is the (k+1)-th best and not the best. In setup
+          that is which pallet is cleared or which end of which corridor is filled next;
+          afterwards, which order (and ring) a free robot takes;
+        - ("no_job", n): the next n laps carry no refill job.
+        """
+        kind, *numbers = nudge
+        if kind == "nap":
+            robot, n = numbers
+            self.sleep[robot] = max(self.now, self.fleet.free_at[robot], self.sleep[robot]) + n
+        elif kind == "rank":
+            self.rank = int(numbers[0])
+        elif kind == "no_job":
+            self.no_job = int(numbers[0])
+        else:
+            raise ValueError(f"unknown nudge {nudge!r}")
 
 
 def main(argv: list[str] | None = None) -> int:

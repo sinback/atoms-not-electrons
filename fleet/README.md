@@ -148,3 +148,16 @@ Nudges are the solver's own business. This solver has four (see `Solver.apply`):
 waits a few timesteps, the next order handed out is the second or third cheapest, refills
 count as due sooner or later for a while, and the sidestep choices are reseeded.
 
+
+## Rings (`fleet/rings.py`)
+
+A different layout, built after the lanes: one or two rings of pallets that every robot walks the same way round, one lap per order. Its own docstring says where it stands; `STORYTELLING.md`, milestone 7 onwards, says how it got there.
+
+```bash
+PYTHONPATH=src python3 -m fleet.rings --rings 2 [--seed N]      # a whole run from the real Big Order
+PYTHONPATH=src python3 -m fleet.analysis.ring_seeds --real --seeds 24 '{"rings": 2}'   # mean and spread
+PYTHONPATH=src python3 -m fleet.improve_rings --seed N --minutes 10 --rounds 2        # checkpoint search
+PYTHONPATH=src python3 -m fleet.improve_rings --setup-only --minutes 3 --rounds 2     # the same, setup alone
+```
+
+The ring solver meets the checkpoint search's contract (`fleet/checkpoint.py`): its clock is on the solver, a run can be stopped and carried on, `snapshot` and `restore` are exact, and its nudges are a robot napping, the next choice being the second-best (which pallet to clear or which corridor end to fill during setup; which order and ring afterwards), and a lap carrying no refill job. `Tuning.setup_only` stops a run when setup is done and scores it by when the last haul ends.
