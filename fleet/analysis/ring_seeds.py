@@ -41,6 +41,7 @@ def main() -> None:
     ap.add_argument("--seeds", type=int, default=16)
     ap.add_argument("--real", action="store_true", help="include setup, from the real start")
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--top", type=int, default=1, help="also list this many of the lowest scores")
     args = ap.parse_args()
     jobs = [(setting, seed, args.real) for seed in range(args.seeds) for setting in args.settings]
     scores: dict[str, dict[int, int | None]] = {setting: {} for setting in args.settings}
@@ -56,6 +57,9 @@ def main() -> None:
             best = min((v, k) for k, v in mine.items() if v is not None)
             line += f", mean {statistics.mean(done):.0f}, sd {statistics.stdev(done):.0f}"
             line += f", best {best[0]} (seed {best[1]})"
+            if args.top > 1:
+                ranked = sorted((v, k) for k, v in mine.items() if v is not None)[: args.top]
+                line += "; lowest: " + ", ".join(f"{v} (seed {k})" for v, k in ranked)
         if setting != args.settings[0]:
             pairs = [mine[k] - base[k] for k in mine if mine[k] is not None and base[k] is not None]
             if len(pairs) > 1:
