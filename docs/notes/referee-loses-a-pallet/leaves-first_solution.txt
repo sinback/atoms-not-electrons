@@ -1,0 +1,6 @@
+0 0 dock 10 4
+0 1 dock 9 5
+1 0 move 10 4
+2 0 move 11 4
+2 1 move 9 5
+3 1 undock 10 5
