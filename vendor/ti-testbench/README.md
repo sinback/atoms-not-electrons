@@ -93,8 +93,10 @@ Things `PROJECT_INSTRUCTIONS.md` doesn't spell out. Each is pinned by a test tha
 The README's rule 4 says no two entities may occupy the same cell, and "target must be empty". The validator misses three cases, each confirmed by a test (`GAP: ...`) that both engines accept:
 
 1. **Head-on swaps:** two adjacent robots trade cells, passing through each other. Only "moving into a stationary robot" is checked, so a robot moving into a cell its neighbor is leaving passes, even in the opposite direction.
-2. **Two docked pallets land in the same empty cell:** dragged pallets are checked against pallets' *current* positions, not against each other's destinations.
-3. **A robot and another robot's dragged pallet land in the same cell:** robot destinations and dragged-pallet destinations are never compared.
+2. **Two docked pallets land in the same empty cell:** dragged pallets are checked against pallets' *current* positions, not against each other's destinations. **This one corrupts the referee's own state.** It finds pallets through a map with one entry per cell, so the pallet stored later hides the other. A pick there reaches only the later pallet's SKU, and the hidden pallet's robot can't undock it (error V). Once the other pallet is dragged away, the hidden one is missing from the map: robots can walk onto it, and picks and undocks there fail (errors K and U).
+3. **A robot and another robot's dragged pallet land in the same cell:** robot destinations and dragged-pallet destinations are never compared. Robots and pallets are looked up separately, so nothing is corrupted, but the overlap can outlast the timestep: the pallet's robot can undock it right under the other robot.
+
+Entering a cell *is* checked, but only against what stands there at the start of the timestep (errors E, G, H and Z); destinations are compared only between two robots (error Y). Each consequence above is pinned by a `GAP consequence:` test.
 
 A fourth gap is of a different kind, and harmless: **`undock` accepts some targets outside the grid.** Cells are looked up by the single number `100*y + x`, and an undock's target is never bounds-checked, so `undock 111 19` finds the pallet at `(11, 20)` (both give 2011) and undocks it. Every other action is bounds- or adjacency-checked first. Our simulator rejects any off-grid undock as `UNDOCK_OFF_GRID`.
 

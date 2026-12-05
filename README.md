@@ -48,7 +48,7 @@ Violations name our rule and the referee's matching error code, e.g. `error[move
 
 **Known divergences from the referee.** Everything else matches exactly, as `tests/test_sim_differential.py` checks on every run.
 - `SWAP`: by default we reject head-on swaps, two entities passing through each other. The referee accepts them. With `--allow-swaps` (`allow_swaps=True` in code), we accept a swap between two robots, as the referee does; a swap that involves a pallet is still rejected. <!-- TODO: a later PR turns off the no-swaps rule; when it lands, update this wording. -->
-- `SHARED_LANDING`: we reject two entities ending a timestep in the same cell, whether a robot and another robot's dragged pallet, or two dragged pallets. The referee accepts both.
+- `SHARED_LANDING`: we reject two entities ending a timestep in the same cell, whether a robot and another robot's dragged pallet, or two dragged pallets. The referee accepts both, and two pallets in one cell then corrupt its pallet lookup (`vendor/ti-testbench/README.md`, "Validator gaps").
 - `FULFILL_ORDER_TAKEN`: we reject a timestep where more robots fulfill identical orders than such orders remain. The referee accepts it, and the extra fulfills silently do nothing (`vendor/ti-testbench/README.md`, "Robots and orders").
 - Solution files: our integers are strict, so `12abc` is an error. The referee reads it as 12.
 - Worklists (our parser, `src/warehouse/parser.py`): we reject blank lines inside the worklist, pallets starting on a zone row, and orders for SKUs no pallet holds. The referee accepts all three — possibly because none of these cases matter in the case of BIG_ORDER.txt.
