@@ -1,0 +1,138 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="950" height="208" viewBox="0 0 950 208" role="img">
+<title>test_undock_leaves_the_pallet_behind: accepted; the solution ends without fulfilling every order</title>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<rect x="14" y="14" width="220" height="180" fill="#fbfaf8" stroke="#cfcac2"/>
+<text x="22" y="30" fill="#141210" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-weight="700" font-size="13">timestep 0</text>
+<text x="22" y="46" fill="#5d5750" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">R0 dock 11 20</text>
+<line x1="14" y1="56" x2="234" y2="56" stroke="#cfcac2"/>
+<rect x="38" y="74" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="76" y="74" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="114" y="74" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="152" y="74" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="190" y="74" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="38" y="112" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="76" y="112" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="114" y="112" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="152" y="112" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="190" y="112" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="38" y="150" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="76" y="150" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="114" y="150" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="152" y="150" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="190" y="150" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<text x="57" y="69" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">8</text>
+<text x="95" y="69" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">9</text>
+<text x="133" y="69" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">10</text>
+<text x="171" y="69" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">11</text>
+<text x="209" y="69" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">12</text>
+<text x="34" y="97" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">19</text>
+<text x="34" y="135" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">20</text>
+<text x="34" y="173" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">21</text>
+<rect x="158" y="118" width="26" height="26" rx="2" fill="#d9b26a" stroke="#141210" stroke-width="1"/>
+<text x="171" y="132" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-weight="700" font-size="10" fill="#141210">P0</text>
+<text x="171" y="141" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8" fill="#141210">100</text>
+<circle cx="133" cy="131" r="13" fill="#141210"/>
+<text x="133" y="135" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-weight="700" font-size="11" fill="#ffffff">R0</text>
+<line x1="147" y1="131" x2="158" y2="131" stroke="#1f6b45" stroke-width="2" stroke-dasharray="2 3"/>
+<text x="152" y="116" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="600" font-size="10" fill="#1f6b45" stroke="#fbfaf8" stroke-width="3" paint-order="stroke">dock</text>
+<rect x="248" y="14" width="220" height="180" fill="#fbfaf8" stroke="#cfcac2"/>
+<text x="256" y="30" fill="#141210" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-weight="700" font-size="13">timestep 1</text>
+<text x="256" y="46" fill="#5d5750" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">R0 undock 11 20</text>
+<line x1="248" y1="56" x2="468" y2="56" stroke="#cfcac2"/>
+<rect x="272" y="74" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="310" y="74" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="348" y="74" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="386" y="74" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="424" y="74" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="272" y="112" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="310" y="112" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="348" y="112" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="386" y="112" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="424" y="112" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="272" y="150" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="310" y="150" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="348" y="150" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="386" y="150" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="424" y="150" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<text x="291" y="69" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">8</text>
+<text x="329" y="69" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">9</text>
+<text x="367" y="69" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">10</text>
+<text x="405" y="69" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">11</text>
+<text x="443" y="69" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">12</text>
+<text x="268" y="97" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">19</text>
+<text x="268" y="135" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">20</text>
+<text x="268" y="173" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">21</text>
+<line x1="367" y1="131" x2="405" y2="131" stroke="#141210" stroke-width="3" stroke-linecap="round" opacity="0.35"/>
+<rect x="392" y="118" width="26" height="26" rx="2" fill="#d9b26a" stroke="#141210" stroke-width="2.5"/>
+<text x="405" y="132" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-weight="700" font-size="10" fill="#141210">P0</text>
+<text x="405" y="141" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8" fill="#141210">100</text>
+<circle cx="367" cy="131" r="13" fill="#141210"/>
+<text x="367" y="135" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-weight="700" font-size="11" fill="#ffffff">R0</text>
+<line x1="381" y1="131" x2="392" y2="131" stroke="#1f6b45" stroke-width="2" stroke-dasharray="2 3"/>
+<text x="386" y="116" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="600" font-size="10" fill="#1f6b45" stroke="#fbfaf8" stroke-width="3" paint-order="stroke">undock</text>
+<rect x="482" y="14" width="220" height="180" fill="#fbfaf8" stroke="#cfcac2"/>
+<text x="490" y="30" fill="#141210" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-weight="700" font-size="13">timestep 2</text>
+<text x="490" y="46" fill="#5d5750" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">R0 move 9 20</text>
+<line x1="482" y1="56" x2="702" y2="56" stroke="#cfcac2"/>
+<rect x="506" y="74" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="544" y="74" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="582" y="74" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="620" y="74" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="658" y="74" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="506" y="112" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="544" y="112" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="582" y="112" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="620" y="112" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="658" y="112" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="506" y="150" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="544" y="150" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="582" y="150" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="620" y="150" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="658" y="150" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<text x="525" y="69" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">8</text>
+<text x="563" y="69" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">9</text>
+<text x="601" y="69" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">10</text>
+<text x="639" y="69" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">11</text>
+<text x="677" y="69" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">12</text>
+<text x="502" y="97" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">19</text>
+<text x="502" y="135" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">20</text>
+<text x="502" y="173" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">21</text>
+<rect x="626" y="118" width="26" height="26" rx="2" fill="#d9b26a" stroke="#141210" stroke-width="1"/>
+<text x="639" y="132" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-weight="700" font-size="10" fill="#141210">P0</text>
+<text x="639" y="141" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8" fill="#141210">100</text>
+<circle cx="601" cy="131" r="13" fill="#141210"/>
+<text x="601" y="135" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-weight="700" font-size="11" fill="#ffffff">R0</text>
+<line x1="587" y1="127" x2="576" y2="127" stroke="#141210" stroke-width="2.2"/><polygon points="570,127 578,122.5 578,131.5" fill="#141210"/>
+<rect x="716" y="14" width="220" height="180" fill="#fbfaf8" stroke="#cfcac2" stroke-dasharray="5 4"/>
+<text x="724" y="30" fill="#141210" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-weight="700" font-size="13">after timestep 2</text>
+<text x="724" y="46" fill="#5d5750" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">end state</text>
+<line x1="716" y1="56" x2="936" y2="56" stroke="#cfcac2"/>
+<rect x="740" y="74" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="778" y="74" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="816" y="74" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="854" y="74" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="892" y="74" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="740" y="112" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="778" y="112" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="816" y="112" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="854" y="112" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="892" y="112" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="740" y="150" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="778" y="150" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="816" y="150" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="854" y="150" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="892" y="150" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<text x="759" y="69" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">8</text>
+<text x="797" y="69" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">9</text>
+<text x="835" y="69" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">10</text>
+<text x="873" y="69" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">11</text>
+<text x="911" y="69" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">12</text>
+<text x="736" y="97" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">19</text>
+<text x="736" y="135" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">20</text>
+<text x="736" y="173" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">21</text>
+<rect x="860" y="118" width="26" height="26" rx="2" fill="#d9b26a" stroke="#141210" stroke-width="1"/>
+<text x="873" y="132" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-weight="700" font-size="10" fill="#141210">P0</text>
+<text x="873" y="141" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8" fill="#141210">100</text>
+<circle cx="797" cy="131" r="13" fill="#141210"/>
+<text x="797" y="135" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-weight="700" font-size="11" fill="#ffffff">R0</text>
+</svg>
