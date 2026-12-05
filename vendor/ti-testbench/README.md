@@ -57,17 +57,17 @@ A hand translation of minified code can't be trusted by reading it, so `testbenc
 
 ## The rules as the referee actually enforces them
 
-Things `PROJECT_INSTRUCTIONS.md` doesn't spell out. Each is pinned by a test that runs against both engines.
+Things `PROJECT_INSTRUCTIONS.md` doesn't spell out. Each is pinned by a test that runs against both engines. For what each of the referee's error codes checks, see "The referee's error codes" below.
 
 **Solution files**
 - Blank lines and lines starting with `#` are ignored. "Line" numbers in error messages count only the remaining lines.
-- Timesteps must be **non-decreasing** (`SB3`); several lines per timestep are fine, but one action per robot per timestep (`SB5`).
+- Timesteps must be **non-decreasing**; several lines per timestep are fine, but one action per robot per timestep.
 - Fields are read with JavaScript's `parseInt`, which is lenient: `12abc` reads as 12, and fields after the fifth are ignored. Action names are case-insensitive.
 - Actions after the timestep that fulfills the last order are **never checked**.
 
 **Each timestep**
 1. Every action is checked against the state at the **start** of the timestep. Other robots' actions in the same timestep haven't happened yet.
-2. Then conflicts between robots are checked: two robots moving into one cell (`Y`), moving into a robot that isn't moving (`Z`), two robots docking one pallet (`X`), picks exceeding a pallet's stock (`AC`), and where dragged pallets land (`F`, `G`, `H`).
+2. Then conflicts between robots are checked: where robots move, which pallets they dock, how much they pick, and where dragged pallets land. The first error found ends the run; the tables below list the checks in the order they run.
 3. Actions apply in a fixed order: **undock → pick → dock → move → fulfill**.
 4. Finally, every robot standing on `y=39` refills **all** its docked pallets, including one docked in this same timestep.
 
@@ -76,7 +76,7 @@ Things `PROJECT_INSTRUCTIONS.md` doesn't spell out. Each is pinned by a test tha
 **Movement and docking**
 - A robot may move into a cell being vacated in the same timestep: **trains** of robots work.
 - A robot may move into its own docked pallet's cell (pushing it). Docked pallets keep their offset from the robot.
-- At most 4 docked pallets. Its check (error S) can never fire, though: a docked pallet keeps its offset, so 4 of them fill every adjacent cell, and any dock target is then the robot's own pallet, which fails error Q first. Undocking doesn't check adjacency (a docked pallet always is adjacent).
+- At most 4 docked pallets, though the referee's check for that can never fire (see `S` in the table below). Undocking doesn't check adjacency (a docked pallet always is adjacent).
 - A robot may pick from any adjacent pallet, including one docked to another robot. A pallet being dragged away in the same timestep is picked at its start-of-timestep cell.
 
 **Robots and orders**
@@ -87,6 +87,105 @@ Things `PROJECT_INSTRUCTIONS.md` doesn't spell out. Each is pinned by a test tha
 **Worklists** (its parser is more lenient than ours in `src/warehouse/parser.py`)
 - Blank lines and `#` lines are dropped everywhere, so blank lines inside the worklist are accepted, and "line" numbers count only the remaining lines.
 - No check that pallets start outside the zone rows, or that every ordered SKU has a pallet. Content after the last order is ignored.
+
+## The referee's error codes
+
+Every check in the referee carries a code in its message (`error B: ...`). The codes run almost alphabetically, with gaps and a few reused, so here is every one, family by family, **in the order the referee checks them**. The first failing check ends the run.
+
+- **Line** is where the code's message appears in the readable port, `testbench.mjs`. To regenerate the list:
+  ```bash
+  grep -n -oE "error (SB[0-9]+|WL[0-9]+|ST[0-9]+|[A-Z]{1,2}):" vendor/ti-testbench/testbench.mjs
+  ```
+- **Ours** names the matching check in our own code: a `SolutionError` class in `src/warehouse/errors.py` for solution files, and a `Rule` member in `src/warehouse/sim/rules.py` for timesteps (each `Rule` carries its referee code). Ours are stricter in places; the notes say where.
+- "Unreachable" below means it can't fire through the usual path (parse the worklist, parse the solution, simulate), as used by `cli.mjs` and `batch.mjs`. Our simulator omits such checks or keeps them as defensive ones.
+
+### Solution file (`parseSolution`)
+
+Each line is split on whitespace and its fields read with `parseInt`, so `12abc` reads as 12.
+
+| Code | What it checks | Line | Ours | Notes |
+|---|---|---|---|---|
+| `SB1` | A line has fewer than 5 fields. | `testbench.mjs:47` | `ActionFormat` | Fields after the fifth are ignored. Ours requires exactly 5. |
+| `SB2` | The timestep isn't a non-negative integer. | `testbench.mjs:58` | `ActionNotInteger` | Lenient `parseInt`; ours requires the whole field to be digits. |
+| `SB3` | A timestep is smaller than the one on the line before. | `testbench.mjs:62` | `TimestepsOutOfOrder` | Equal timesteps are fine: several lines per timestep is normal. |
+| `SB4` | The robot ID isn't a non-negative integer. | `testbench.mjs:66` | `ActionNotInteger` | **Code used twice** (next row). |
+| `SB4` | The robot ID is at least the worklist's robot count. | `testbench.mjs:70` | `UnknownRobot` | Only checked if the caller passes the robot count. `cli.mjs` and `batch.mjs` do; the live page's call isn't in the vendored slices, so we don't know whether it does. |
+| `SB5` | The same robot has two actions in one timestep. | `testbench.mjs:75` | `DuplicateRobotAction` | Checked before the action name and coordinates, so a duplicate line fails here even if it's malformed in other ways. |
+| `SB6` | The action isn't `move`, `pick`, `fulfill`, `dock` or `undock`. | `testbench.mjs:79` | `UnknownActionKind` | Case-insensitive, like ours. |
+| `SB7` | `x` or `y` isn't an integer. | `testbench.mjs:82` | `ActionNotInteger` | Negative or off-grid coordinates pass here; each action checks its own target later. |
+
+### Worklist file (`parseWorklist`)
+
+Blank and `#` lines are dropped first. There's **no `WL23`**, `WL7`, `WL14` and `WL19` are each used twice (the count is missing / the count is invalid), and the numbers aren't in checking order. Our worklist parser, `src/warehouse/parser.py`, is stricter and reports its own error types, which don't map one-to-one onto these.
+
+| Code | What it checks | Line | Notes |
+|---|---|---|---|
+| `WL18` | Nothing is left after dropping blank and `#` lines. | `testbench.mjs:101` | |
+| `WL1` | The robot count isn't a non-negative integer. | `testbench.mjs:108` | |
+| `WL2` | The file ends before all the robot lines. | `testbench.mjs:113` | |
+| `WL3` | A robot line has fewer than 2 fields. | `testbench.mjs:118` | Extra fields are ignored. |
+| `WL4` | A robot's `x` or `y` isn't an integer. | `testbench.mjs:123` | |
+| `WL5` | A robot is off the 60×40 grid. | `testbench.mjs:126` | |
+| `WL6` | A robot is in the same cell as an earlier robot. | `testbench.mjs:129` | |
+| `WL19` | The file ends before the SKU count. | `testbench.mjs:134` | **Code used twice** (next row). |
+| `WL19` | The SKU count isn't a non-negative integer. | `testbench.mjs:137` | |
+| `WL20` | The file ends before all the SKU capacity lines. | `testbench.mjs:142` | |
+| `WL21` | A SKU's capacity isn't a positive integer. | `testbench.mjs:147` | Only the line's first field is read. |
+| `WL7` | The file ends before the pallet count. | `testbench.mjs:152` | **Code used twice** (next row). |
+| `WL7` | The pallet count isn't a non-negative integer. | `testbench.mjs:155` | |
+| `WL8` | The file ends before all the pallet lines. | `testbench.mjs:159` | |
+| `WL9` | A pallet line has fewer than 3 fields. | `testbench.mjs:163` | |
+| `WL10` | A pallet's `x`, `y` or SKU isn't an integer. | `testbench.mjs:169` | |
+| `WL11` | A pallet is off the grid. | `testbench.mjs:172` | Pallets *may* start on the zone rows (`y=0` or `y=39`). |
+| `WL22` | A pallet's SKU is negative or not declared. | `testbench.mjs:175` | Nothing checks that every ordered SKU has a pallet. |
+| `WL13` | A pallet is in the same cell as a robot. | `testbench.mjs:180` | Checked before `WL12`, on the same line of input. |
+| `WL12` | A pallet is in the same cell as an earlier pallet. | `testbench.mjs:181` | |
+| `WL14` | The file ends before the order count. | `testbench.mjs:187` | **Code used twice** (next row). |
+| `WL14` | The order count isn't a non-negative integer. | `testbench.mjs:190` | |
+| `WL15` | The file ends before all the order lines. | `testbench.mjs:194` | Content after the last order is ignored. |
+| `WL17` | An order line has no SKUs. | `testbench.mjs:196` | **Unreachable.** Blank lines were dropped first, so every order line has at least one token. Fuzzing 392 whitespace-only order lines through both engines never produced it. |
+| `WL16` | An order's SKU isn't a non-negative integer. | `testbench.mjs:201` | |
+| `WL24` | An order's SKU isn't declared. | `testbench.mjs:204` | |
+
+### Initial state (`initialState`)
+
+| Code | What it checks | Line | Notes |
+|---|---|---|---|
+| `ST1` | Two robots start in the same cell. | `testbench.mjs:243` | **Unreachable** after `parseWorklist`, which already rejects this as `WL6`. |
+| `ST2` | Two pallets start in the same cell. | `testbench.mjs:250` | **Unreachable**: `WL12` catches it first. |
+| `ST3` | A pallet starts in a robot's cell. | `testbench.mjs:253` | **Unreachable**: `WL13` catches it first. |
+
+### Each timestep (`stepTimestep`)
+
+First every action is checked on its own, in file order, against the state at the **start** of the timestep (`validateAction`). Then conflicts between robots are checked: moves (`checkMoveConflicts`), docks (`checkDockConflicts`), shared picks (`checkSharedPicks`), then each move's dragged pallets (`checkDockedPalletMove`). "Adjacent" always means one step up, down, left or right.
+
+| Code | What it checks | Line | Ours (`Rule.`) | Notes |
+|---|---|---|---|---|
+| `A` | The robot doesn't exist. | `testbench.mjs:304` | `NO_SUCH_ROBOT` | **Unreachable** when `parseSolution` was given the robot count (see `SB4`). |
+| `B` | A move's target isn't adjacent. | `testbench.mjs:307` | `MOVE_NOT_ADJACENT` | Also catches "move" to the robot's own cell. Checked before `C`, so a far-away off-grid target is a `B`. |
+| `C` | A move's target is off the grid. | `testbench.mjs:308` | `MOVE_OUT_OF_BOUNDS` | |
+| `E` | A robot moves into a pallet that isn't docked to it. | `testbench.mjs:317` | `MOVE_INTO_PALLET` | Allowed if that pallet is being dragged away by a robot that moves this timestep. Moving into its own docked pallet's cell is fine. Robots in the target cell are checked later (`Z`). |
+| `I` | A pick's target isn't adjacent. | `testbench.mjs:324` | `PICK_NOT_ADJACENT` | |
+| `K` | No pallet at the pick target. | `testbench.mjs:326` | `PICK_NO_PALLET` | Any pallet works, including one docked to another robot. |
+| `AC` | One robot picks from an empty pallet. | `testbench.mjs:328` | `PICK_EMPTY_PALLET` | **Code used twice:** see `AC` again below. |
+| `L` | A robot fulfills off the fulfillment row (`y=0`). | `testbench.mjs:334` | `FULFILL_OUTSIDE_ZONE` | A fulfill's coordinates are ignored. |
+| `AB` | A robot fulfills with empty storage. | `testbench.mjs:335` | `FULFILL_EMPTY_STORAGE` | |
+| `M` | No unfulfilled order matches the robot's storage exactly. | `testbench.mjs:339` | `FULFILL_NO_MATCHING_ORDER` | Two robots can both pass this for the last copy of an order; the second then silently does nothing. Ours rejects that as the strict rule `FULFILL_ORDER_TAKEN`. |
+| `N` | A dock's target isn't adjacent. | `testbench.mjs:343` | `DOCK_NOT_ADJACENT` | |
+| `P` | No pallet at the dock target. | `testbench.mjs:345` | `DOCK_NO_PALLET` | |
+| `Q` | The pallet is already docked, to any robot (this one included). | `testbench.mjs:346` | `DOCK_ALREADY_DOCKED` | |
+| `S` | The robot already has 4 docked pallets. | `testbench.mjs:347` | none | **Can never fire.** Docked pallets keep their offset from the robot, so 4 of them fill every adjacent cell. Any dock target is then the robot's own pallet, which fails `Q` first. We left this rule out. |
+| `U` | No pallet at the undock target. | `testbench.mjs:354` | `UNDOCK_NO_PALLET` | No adjacency or bounds check, so some off-grid targets alias a real cell (gap 4 below). Ours rejects any off-grid undock as the strict rule `UNDOCK_OFF_GRID`. |
+| `V` | The pallet isn't docked to this robot. | `testbench.mjs:355` | `UNDOCK_NOT_OWN_PALLET` | |
+| `Y` | Two robots move into the same cell. | `testbench.mjs:423` | `MOVE_SAME_TARGET` | |
+| `Z` | A robot moves into a cell where a robot that isn't moving stands. | `testbench.mjs:430` | `MOVE_INTO_STATIONARY_ROBOT` | Moving into a cell another robot is leaving passes, which allows trains, and also head-on swaps (gap 1 below). Ours rejects swaps as the strict rule `SWAP`. |
+| `X` | Two robots dock the same pallet. | `testbench.mjs:443` | `DOCK_SAME_PALLET` | Each passed `Q` alone, since both were checked against the start-of-timestep state. |
+| `AC` | Several robots together pick more from one pallet than it holds. | `testbench.mjs:463` | `PICKS_EXCEED_STOCK` | **Code used twice:** the single-robot case is above. |
+| `F` | A dragged pallet would leave the grid. | `testbench.mjs:489` | `DRAGGED_PALLET_OUT_OF_BOUNDS` | |
+| `G` | A dragged pallet would land on a robot that isn't moving. | `testbench.mjs:493` | `DRAGGED_PALLET_HITS_ROBOT` | Never compared with where *moving* robots land (gap 3 below); ours rejects that as the strict rule `SHARED_LANDING`. |
+| `H` | A dragged pallet would land on a pallet that isn't docked to the same robot. | `testbench.mjs:505` | `DRAGGED_PALLET_HITS_PALLET` | Allowed if that pallet is itself being dragged away. Never compared with where other *dragged* pallets land (gap 2 below, which corrupts the referee's pallet lookup); ours rejects that as `SHARED_LANDING`. |
+
+Our four strict rules (`SWAP`, `SHARED_LANDING`, `FULFILL_ORDER_TAKEN`, `UNDOCK_OFF_GRID`) have no referee code, because the referee accepts what they reject. They run after all the rules above.
 
 ## Validator gaps (confirmed)
 
