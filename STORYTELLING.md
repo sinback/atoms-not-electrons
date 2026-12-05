@@ -130,6 +130,36 @@ Branch coverage went from 89% to 100%. We set the threshold at 95%, not 100%. It
 
 ---
 
+## Milestone 3: our own simulator, held to the instructions
+
+**Goal:** a simulator solvers can step tick by tick and copy for lookahead, with the referee's semantics but the instructions' stricter collision rules.
+
+**Shaped for what comes next.** The design note (docs/design/advertisements.md) describes ECS-style live state, and its distance fields and task market are milestone 6 material. The *state model*, though, is exactly what a simulator is, so we built it that way now to avoid a refactor later. Entities are plain IDs, components are parallel arrays (`World`), and each phase of the referee's step (undock, pick, dock, move, fulfill, refill) is a system. Solvers will add their own systems before `step` without touching it. A `Solution` is the whole submission; "plan" stays reserved for what solvers do.
+
+**Same verdicts as the referee, plus strictness.** Every referee rule is ours too, checked in the referee's order and tagged with its error code (B, Z, AC, ...). Strict-only rules come last: `SWAP` (head-on passes), `SHARED_LANDING` (two entities ending in one cell) and `FULFILL_ORDER_TAKEN`. Trains are allowed, as with the real robots.
+
+**Differential testing made the contract precise.** A Python test keeps one Node process running the verbatim referee (`vendor/ti-testbench/batch.mjs`) and plays 300 small, crowded warehouses step by step. On every proposal, either both accept with identical scores and final states; or the referee rejects and we reject at the same timestep with the same error code; or only we reject, with a strict-only rule. That's over 6,000 accepted timesteps, 22,000 rejected ones and 24 strict-only gap cases, in about 15 seconds. Planting a bug in a phase or a rule turns it red.
+
+**Reading the referee closely found two more things.**
+- Its error S ("robot already has 4 docked pallets") can never fire. Four docked pallets fill every adjacent cell, so any dock target is the robot's own pallet, which fails a different check first. We left the rule out rather than keep code no test could reach.
+- Two robots fulfilling identical orders when only one remains: both pass validation, and the second silently does nothing. That's a wasted tick nobody is told about. It's our fourth strict rule.
+
+**And one we got wrong, then caught.** We first noted that the referee skips the refill on timesteps where no robot acts. That's true of its code, but it can't change any outcome: a robot reaches the replenishment row, or a docked pallet loses stock, only through an action, and the refill runs at the end of that same tick. We corrected the docstring instead of documenting a non-issue.
+
+**A second review, by a different agent, found a real disagreement.** Before merging, a fresh session reviewed the simulator against the referee's source instead of against its own tests. It found that the referee accepts `undock 111 19`: cells are looked up by the single number `100*y + x`, undock targets are never bounds-checked, and that target produces the same number as the real cell (11, 20). We rejected it, but labeled the rejection with a referee error code the referee doesn't raise, which is exactly what the differential contract forbids. The random generator never aims an undock off the grid, so 28,000 compared timesteps hadn't noticed. Now our lookup decodes the number the way the referee does, and the off-grid target itself is a strict rule, `UNDOCK_OFF_GRID`. The lesson: a differential test only covers the inputs its generator can imagine.
+
+**The same review added a check for the simulator's own weak spot.** `World` stores three facts twice (where each robot and pallet is, and who has docked what), once per direction of lookup. Nothing stopped the two copies drifting apart. The differential test now asserts they agree after every accepted timestep. They did, on all of them.
+
+**Evidence from real solutions.** The two naive solutions (299,257 and 172,541 timesteps, built separately) get identical scores from this simulator and from the referee. That exercises single-robot rules at length: long drags, refills, a thousand fulfills. It says nothing about conflicts between robots, which only the random warehouses cover.
+
+**Is a shared landing a real bug, or only untidy?** In review, sinback asked whether the referee stops anything from *entering* a cell another entity also ends up in, since that decides whether `SHARED_LANDING` guards against a real problem. It does check entering, but only against what stands in the cell at the start of the timestep, and it compares destinations only between two robots. So we tested what an overlap leads to. Two pallets in one cell break the referee's own bookkeeping: it finds pallets through a map with one entry per cell, so the later pallet hides the earlier one. A pick there takes the wrong SKU, the hidden pallet's robot can't undock it, and once the other pallet leaves, the hidden one is a ghost that robots walk onto and nobody can pick from. A robot and a pallet in one cell corrupt nothing, because robots and pallets are looked up separately, but the overlap can be made to last: undock the pallet under the robot. Both cases stay strict-only rules, and `vendor/ti-testbench/testbench.test.mjs` pins each consequence against both engines.
+
+**Speed:** fast enough for solvers to step and copy in their loops, in plain Python. We don't quote a number from the sandbox, because its hardware is unknown; `scripts/bench_sim.py` measures it on a known machine. NumPy can wait until profiling asks for it.
+
+**The stale lock, part two.** As in the design-note PR, the session lock had frozen the protected manifest at its pre-pin contents, so this checkout couldn't advance to the latest `main`. This time we worked in a separate `git worktree` of `main` and locked *its* protected files with its own lock script before starting. A session-start lock can't follow manifest changes mid-session; that gap is filed as an issue for the user to decide on.
+
+---
+
 ## Interlude: leaning the rows apart
 
 **Prompt:** `fleet.measure` showed the pickers spending 23.3 moves per order just switching between the two pallet rows of their lane. Every row put its busiest SKUs in the middle, so mid-lane both rows held what nearly every order needs. The idea (issue #27): make alternate rows lean opposite ways, busiest SKUs toward the left in the three-pallet rows and toward the right in the two-pallet rows, so in each half of a lane one row does most of the work.

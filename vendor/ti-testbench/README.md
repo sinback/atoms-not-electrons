@@ -12,6 +12,7 @@ The testbench at <https://www.atomsnotelectrons.com/submit> scores solutions **e
 | `testbench.mjs` | Our hand-written readable port: the same logic with real names and comments. Read this one. |
 | `testbench.test.mjs` | Proves the port is equivalent to the original, and pins the behaviors below. |
 | `cli.mjs` | Scores a solution file locally. |
+| `batch.mjs` | One long-lived process for differential tests: a JSON request per line in, the referee's verdict and final state out (used by `tests/test_sim_differential.py`). |
 | `verify_original.mjs` | Checks that the live testbench still serves the code we vendored (see "Upstream drift" below). |
 
 No npm dependencies: everything uses Node's standard library (Node 20+).
@@ -24,7 +25,7 @@ This directory mixes third-party material with our own work. The repository's [`
 |---|---|
 | `original.mjs` | **Third-party (section 1b).** Copied verbatim from code publicly served at atomsnotelectrons.com. All rights belong to Tutor Intelligence; no claim is made to it. |
 | `testbench.mjs` | **Derived from third-party code (section 1b).** A readable port of `original.mjs`, written in this repository. No claim is made to the logic it reproduces. |
-| `testbench.test.mjs`, `cli.mjs`, `verify_original.mjs`, `verify_original.test.mjs`, `README.md` | Our own work (the "Work" in `LICENSE`), covered by its terms. |
+| `testbench.test.mjs`, `cli.mjs`, `batch.mjs`, `verify_original.mjs`, `verify_original.test.mjs`, `README.md` | Our own work (the "Work" in `LICENSE`), covered by its terms. |
 
 ```bash
 node vendor/ti-testbench/cli.mjs solution.txt                     # against worklists/BIG_ORDER.txt
@@ -75,12 +76,13 @@ Things `PROJECT_INSTRUCTIONS.md` doesn't spell out. Each is pinned by a test tha
 **Movement and docking**
 - A robot may move into a cell being vacated in the same timestep: **trains** of robots work.
 - A robot may move into its own docked pallet's cell (pushing it). Docked pallets keep their offset from the robot.
-- At most 4 docked pallets. Undocking doesn't check adjacency (a docked pallet always is adjacent).
+- At most 4 docked pallets. Its check (error S) can never fire, though: a docked pallet keeps its offset, so 4 of them fill every adjacent cell, and any dock target is then the robot's own pallet, which fails error Q first. Undocking doesn't check adjacency (a docked pallet always is adjacent).
 - A robot may pick from any adjacent pallet, including one docked to another robot. A pallet being dragged away in the same timestep is picked at its start-of-timestep cell.
 
 **Robots and orders**
 - Robot storage is **unlimited**.
 - `fulfill` ignores its coordinates and completes the **first** unfulfilled order, in file order, whose items exactly match the robot's storage.
+- If two robots fulfill identical orders in one timestep and only one such order remains, both pass validation (each is checked against the start-of-timestep state), but the second fulfill silently does nothing: its storage isn't cleared and its timestep is wasted. Our simulator rejects this as `FULFILL_ORDER_TAKEN`.
 
 **Worklists** (its parser is more lenient than ours in `src/warehouse/parser.py`)
 - Blank lines and `#` lines are dropped everywhere, so blank lines inside the worklist are accepted, and "line" numbers count only the remaining lines.
@@ -91,7 +93,11 @@ Things `PROJECT_INSTRUCTIONS.md` doesn't spell out. Each is pinned by a test tha
 The README's rule 4 says no two entities may occupy the same cell, and "target must be empty". The validator misses three cases, each confirmed by a test (`GAP: ...`) that both engines accept:
 
 1. **Head-on swaps:** two adjacent robots trade cells, passing through each other. Only "moving into a stationary robot" is checked, so a robot moving into a cell its neighbor is leaving passes, even in the opposite direction.
-2. **Two docked pallets land in the same empty cell:** dragged pallets are checked against pallets' *current* positions, not against each other's destinations.
-3. **A robot and another robot's dragged pallet land in the same cell:** robot destinations and dragged-pallet destinations are never compared.
+2. **Two docked pallets land in the same empty cell:** dragged pallets are checked against pallets' *current* positions, not against each other's destinations. **This one corrupts the referee's own state.** It finds pallets through a map with one entry per cell, so the pallet stored later hides the other. A pick there reaches only the later pallet's SKU, and the hidden pallet's robot can't undock it (error V). Once the other pallet is dragged away, the hidden one is missing from the map: robots can walk onto it, and picks and undocks there fail (errors K and U).
+3. **A robot and another robot's dragged pallet land in the same cell:** robot destinations and dragged-pallet destinations are never compared. Robots and pallets are looked up separately, so nothing is corrupted, but the overlap can outlast the timestep: the pallet's robot can undock it right under the other robot.
+
+Entering a cell *is* checked, but only against what stands there at the start of the timestep (errors E, G, H and Z); destinations are compared only between two robots (error Y). Each consequence above is pinned by a `GAP consequence:` test.
+
+A fourth gap is of a different kind, and harmless: **`undock` accepts some targets outside the grid.** Cells are looked up by the single number `100*y + x`, and an undock's target is never bounds-checked, so `undock 111 19` finds the pallet at `(11, 20)` (both give 2011) and undocks it. Every other action is bounds- or adjacency-checked first. Our simulator rejects any off-grid undock as `UNDOCK_OFF_GRID`.
 
 We will report these to Tutor Intelligence with our submission, and our initial submission won't rely on them, in the spirit of the instructions' closing line: "Play fair." Our own simulator (milestone 3) is stricter: it rejects all three, and it allows trains.
