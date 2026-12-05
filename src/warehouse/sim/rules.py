@@ -16,6 +16,9 @@ Two layers, run in this order:
      dragged pallet, or two dragged pallets).
    - FULFILL_ORDER_TAKEN: more robots fulfill identical orders this timestep than such
      orders remain; the referee silently ignores the extras, wasting their tick.
+   - ENTER_LOST_PALLET: a robot or dragged pallet moves onto a pallet the referee's cell
+     lookup has lost (`World.lost`, docs/notes/referee-loses-a-pallet.md). The referee
+     can't see it there, so it lets them share the cell.
    - UNDOCK_OFF_GRID: an undock aimed at a cell outside the grid. The referee never
      bounds-checks an undock's target, and its cell lookup can mistake some off-grid
      coordinates for a real pallet's cell (see `_referee_pallet_at`), so it accepts these.
@@ -78,6 +81,7 @@ class Rule(Enum):
     # part of this module's docstring.
     SWAP = ("swap", None)
     SHARED_LANDING = ("shared-landing", None)
+    ENTER_LOST_PALLET = ("enter-lost-pallet", None)
     FULFILL_ORDER_TAKEN = ("fulfill-order-taken", None)
     UNDOCK_OFF_GRID = ("undock-off-grid", None)
 
@@ -105,17 +109,20 @@ def _adjacent(x0: int, y0: int, x1: int, y1: int) -> bool:
 
 
 def _referee_pallet_at(world: World, x: int, y: int) -> int:
-    """The pallet the referee finds at (x, y), or -1. Differs from `World.pallet_at` only off the grid.
+    """The pallet the referee finds at (x, y), or -1. Every referee rule looks pallets up here.
 
-    The referee indexes pallets by the single number `100 * y + x` and never checks that an
-    undock's target is on the grid. So an off-grid target can produce the same number as a
-    real cell: `undock 104 4` gives 100 * 4 + 104 = 504, the key of cell (4, 5), and undocks
-    the pallet there. Every other action is bounds- or adjacency-checked first, which rules
-    this out on a 60-wide grid. Decoding the key the same way keeps our verdicts in step
-    with the referee's; `_check_strict` then rejects the off-grid target itself.
+    It differs from `World.pallet_at` in two ways, both to keep our verdicts in step with
+    the referee's:
+    - **A lost pallet isn't found.** See `World.lost`; `_check_strict` rejects moving onto one.
+    - **Off-grid coordinates can alias a real cell.** The referee indexes pallets by the
+      single number `100 * y + x` and never checks that an undock's target is on the grid,
+      so `undock 104 4` gives 100 * 4 + 104 = 504, the key of cell (4, 5), and undocks the
+      pallet there. Every other action is bounds- or adjacency-checked first, which rules
+      this out on a 60-wide grid. `_check_strict` rejects the off-grid target itself.
     """
     key = 100 * y + x
-    return world.pallet_at(key % 100, key // 100)
+    p = world.pallet_at(key % 100, key // 100)
+    return -1 if p in world.lost else p
 
 
 def _check_action(world: World, a: Action, vacating: set[int]) -> tuple[Rule, str] | None:
@@ -129,7 +136,7 @@ def _check_action(world: World, a: Action, vacating: set[int]) -> tuple[Rule, st
         return Rule.NO_SUCH_ROBOT, f"robot {r} doesn't exist"
     x, y = a.target
     rx, ry = world.rx[r], world.ry[r]
-    p = world.pallet_at(x, y)
+    p = _referee_pallet_at(world, x, y)
     match a.kind:
         case ActionKind.MOVE:
             if not _adjacent(rx, ry, x, y):
@@ -160,7 +167,6 @@ def _check_action(world: World, a: Action, vacating: set[int]) -> tuple[Rule, st
             if world.docked_to[p] is not None:
                 return Rule.DOCK_ALREADY_DOCKED, f"pallet {p} is already docked to robot {world.docked_to[p]}"
         case ActionKind.UNDOCK:  # no adjacency check: a docked pallet is always adjacent
-            p = _referee_pallet_at(world, x, y)
             if p < 0:
                 return Rule.UNDOCK_NO_PALLET, f"no pallet at ({x}, {y}) to undock"
             if world.docked_to[p] != r:
@@ -219,11 +225,13 @@ def check_timestep(world: World, actions: Sequence[Action], allow_swaps: bool = 
             docking[a.target] = a.robot
 
     # 4. Picks that together take more than a pallet holds.
-    picks = Counter(world.pallet_at(*a.target) for a in actions if a.kind is ActionKind.PICK)
+    picks = Counter(_referee_pallet_at(world, *a.target) for a in actions if a.kind is ActionKind.PICK)
     for p, n in picks.items():
         if n > 1 and world.count[p] < n:
             pickers = [
-                a.robot for a in actions if a.kind is ActionKind.PICK and world.pallet_at(*a.target) == p
+                a.robot
+                for a in actions
+                if a.kind is ActionKind.PICK and _referee_pallet_at(world, *a.target) == p
             ]
             # Blame the first pick the stock can't serve, in file order. That matches errors X and
             # Y, which name the second robot, and FULFILL_ORDER_TAKEN.
@@ -248,7 +256,7 @@ def check_timestep(world: World, actions: Sequence[Action], allow_swaps: bool = 
                 return violation(
                     r, Rule.DRAGGED_PALLET_HITS_ROBOT, f"pallet {p} would hit robot {other} at ({x}, {y})"
                 )
-            q = world.pallet_at(x, y)
+            q = _referee_pallet_at(world, x, y)
             if q >= 0 and world.docked_to[q] != r and world.cell(x, y) not in vacating:
                 return violation(
                     r, Rule.DRAGGED_PALLET_HITS_PALLET, f"pallet {p} would hit pallet {q} at ({x}, {y})"
@@ -306,6 +314,17 @@ def _check_strict(
                 robot,
                 Rule.SWAP,
                 f"{kind} {ident} and {partner[0]} {partner[1]} would pass through each other",
+            )
+
+    # Moving onto a pallet the referee has lost, unless that pallet is itself moving away.
+    for kind, ident, robot, _src, dst in movers:
+        q = world.cell_pallet[dst]
+        if q in world.lost and dst not in leaving:
+            where = f"({dst % world.grid.width}, {dst // world.grid.width})"
+            return violation(
+                robot,
+                Rule.ENTER_LOST_PALLET,
+                f"{kind} {ident} would move onto pallet {q} at {where}, which the referee has lost track of",
             )
 
     # More robots fulfilling identical orders than such orders remain: the extras would do nothing.

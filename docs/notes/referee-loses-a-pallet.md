@@ -6,7 +6,7 @@ change the live grader: a thing we noticed, can reproduce in six lines, and had 
 ## In one sentence
 
 If one robot drags a pallet into a cell in the same timestep that another robot drags a pallet
-out of it, the referee accepts both moves, and then, if the arriving robot has the lower id,
+out of it, the referee accepts both moves, and then, if the arriving robot's move is listed first,
 forgets that the arriving pallet is there: its next `undock` (or anyone's `pick` or `dock` on
 it) is rejected with "no pallet at ... target".
 
@@ -37,11 +37,14 @@ prints `"error": null`. (Neither file fulfills the order; only the error matters
 Summarising `applyAction` in `vendor/ti-testbench/testbench.mjs` (the readable port; read it
 there, this is a paraphrase and not its text): the referee keeps a map from cell to pallet.
 When a robot moves, each pallet docked to it is removed from the map at its old cell and added
-at its new one. Moves in one timestep are applied one robot at a time, in order of robot id.
+at its new one. Moves in one timestep are applied one robot at a time, in the order the actions
+appear in the solution file. (An earlier version of this note said "in order of robot id";
+the files here list robots in id order, which hid the difference. `tests/test_sim_differential.py`
+shows that swapping the two move lines, with the same ids, makes the error go away.)
 
 ```
 approximate pseudocode
-for each moving robot, lowest id first:
+for each moving robot, in file order:
     for each pallet docked to it:
         map.delete(old cell)
         map.set(new cell, pallet)

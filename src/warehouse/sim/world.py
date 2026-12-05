@@ -22,6 +22,13 @@ every accepted timestep.
 
 Likewise `open_orders` is derived from `fulfilled`, kept so that "which order does this
 storage match?" doesn't scan 1,000 orders.
+
+One component records the referee's view rather than the warehouse: `lost` holds the
+pallets the referee's own cell lookup has lost track of. The referee updates that lookup
+one move at a time, so a dragged pallet that enters a cell as another dragged pallet leaves
+it, on an earlier line of the file, gets erased (docs/notes/referee-loses-a-pallet.md).
+The pallet is really there, and our occupancy grids say so; `lost` lets the rules see what
+the referee sees until the pallet's robot moves it again.
 """
 
 from __future__ import annotations
@@ -61,6 +68,8 @@ class World:
     # occupancy, indexed by y * width + x; -1 = empty
     cell_robot: list[int]
     cell_pallet: list[int]
+    # the referee's view: pallets its cell lookup can't find (see the module docstring)
+    lost: set[int]
 
     @classmethod
     def from_worklist(cls, wl: Worklist, grid: Grid | None = None) -> World:
@@ -83,6 +92,7 @@ class World:
             open_orders={},
             cell_robot=[-1] * cells,
             cell_pallet=[-1] * cells,
+            lost=set(),
         )
         for order in wl.orders:
             world.open_orders.setdefault(demand_key(Counter(order.demand)), deque()).append(order.id)
@@ -110,6 +120,7 @@ class World:
             open_orders={k: deque(v) for k, v in self.open_orders.items()},
             cell_robot=list(self.cell_robot),
             cell_pallet=list(self.cell_pallet),
+            lost=set(self.lost),
         )
 
     @property

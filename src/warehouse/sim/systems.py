@@ -17,7 +17,7 @@ phase, and `step` validates the actions, then runs the six systems in that order
 | `undock_system` | the robot, the pallet | `docked[r]`, `docked_to[p]` |
 | `pick_system` | the robot, the pallet | `storage[r]`, `count[p]` |
 | `dock_system` | the robot, the pallet | `docked[r]`, `docked_to[p]` |
-| `move_system` | the robot, its docked pallets | `rx`, `ry`, `px`, `py`, `cell_robot`, `cell_pallet` |
+| `move_system` | the robot, its pallets | `rx`, `ry`, `px`, `py`, `cell_robot`, `cell_pallet`, `lost` |
 | `fulfill_system` | the robot, an order | `storage[r]`, `fulfilled[o]`, `open_orders` |
 | `refill_system` | robots on the bottom row, their pallets | `count[p]` |
 
@@ -75,6 +75,7 @@ def move_system(world: World, actions: Sequence[Action]) -> None:
     """
     moves = [a for a in actions if a.kind is ActionKind.MOVE]
     shifts = [(m.robot, m.target.x - world.rx[m.robot], m.target.y - world.ry[m.robot]) for m in moves]
+    _track_lost_pallets(world, shifts)
     for r, _dx, _dy in shifts:
         world.cell_robot[world.cell(world.rx[r], world.ry[r])] = -1
         for p in world.docked[r]:
@@ -87,6 +88,26 @@ def move_system(world: World, actions: Sequence[Action]) -> None:
             world.px[p] += dx
             world.py[p] += dy
             world.cell_pallet[world.cell(world.px[p], world.py[p])] = p
+
+
+def _track_lost_pallets(world: World, shifts: list[tuple[int, int, int]]) -> None:
+    """Update `world.lost` the way the referee's cell lookup changes during these moves.
+
+    The referee applies moves in file order, and for each dragged pallet deletes its old cell's
+    entry, then adds its new one. So a pallet is lost when it arrives in a cell whose previous
+    pallet leaves on a later line: that later delete erases the newcomer. Any other pallet
+    that moves is found again, since its own move adds it back.
+    """
+    leaves_at: dict[int, int] = {}  # cell -> position in file order of the move that leaves it
+    for i, (r, _dx, _dy) in enumerate(shifts):
+        for p in world.docked[r]:
+            leaves_at[world.cell(world.px[p], world.py[p])] = i
+    for i, (r, dx, dy) in enumerate(shifts):
+        for p in world.docked[r]:
+            if leaves_at.get(world.cell(world.px[p] + dx, world.py[p] + dy), -1) > i:
+                world.lost.add(p)
+            else:
+                world.lost.discard(p)
 
 
 def fulfill_system(world: World, actions: Sequence[Action]) -> None:

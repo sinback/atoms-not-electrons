@@ -211,6 +211,11 @@ def test_agrees_with_the_referee_on_random_warehouses(referee: Referee) -> None:
 
 # --- the documented gaps, explicitly -------------------------------------------------------------
 
+# docs/notes/referee-loses-a-pallet/arrives-first, up to the move that loses robot 0's pallet:
+# it enters (10, 5) on an earlier line than robot 1's pallet leaves it.
+LOST_WORKLIST = "2\n8 5\n10 3\n1\n5\n2\n9 5 0\n10 4 0\n1\n0\n"
+LOSE_A_PALLET = "0 0 dock 9 5\n0 1 dock 10 4\n1 1 move 10 4\n2 0 move 9 5\n2 1 move 11 4\n"
+
 GAPS = [
     # (name, worklist, solution, our strict rule)
     (
@@ -243,6 +248,18 @@ GAPS = [
         "0 0 dock 11 20\n1 0 undock 111 19",
         Rule.UNDOCK_OFF_GRID,
     ),
+    (
+        "a robot drags a pallet onto one the referee has lost",
+        LOST_WORKLIST,
+        LOSE_A_PALLET + "3 1 move 10 4",
+        Rule.ENTER_LOST_PALLET,
+    ),
+    (
+        "a robot walks onto a pallet the referee has lost",
+        LOST_WORKLIST,
+        LOSE_A_PALLET + "3 1 undock 11 5\n4 1 move 10 4\n5 1 move 10 5",
+        Rule.ENTER_LOST_PALLET,
+    ),
 ]
 
 
@@ -274,6 +291,54 @@ def test_the_referee_undocks_the_pallet_an_off_grid_target_aliases_to(referee: R
     final = referee.run(*GAPS[4][1:3])["final"]
     assert final["pallets"][0]["docked"] is None
     assert final["robots"][0]["docked"] == []
+
+
+NOTES = REPO / "docs/notes/referee-loses-a-pallet"
+
+
+@pytest.mark.parametrize("case", ["arrives-first", "leaves-first"])
+def test_we_lose_the_same_pallets_as_the_referee(referee: Referee, case: str) -> None:
+    """The note's two solutions: the referee rejects arrives-first's undock (error U), not leaves-first's."""
+    worklist = (NOTES / f"{case}_worklist.txt").read_text()
+    solution = (NOTES / f"{case}_solution.txt").read_text()
+    theirs, mine = referee.run(worklist, solution), ours(worklist, solution)
+    if theirs["error"] is None:
+        assert mine.violation is None
+        assert our_final(mine.world) == theirs["final"]
+    else:
+        assert (str(mine.violation.timestep), mine.violation.rule.referee) == REFEREE_ERROR.match(
+            theirs["error"]
+        ).groups()
+
+
+@pytest.mark.parametrize(
+    "then",
+    [
+        "3 0 undock 10 5",  # error U: the pallet is there, but the referee can't find it
+        "3 0 pick 10 5",  # error K
+        "3 0 move 8 5\n4 0 undock 9 5",  # moving the pallet again makes the referee find it
+    ],
+    ids=["undock it", "pick from it", "move it again, then undock it"],
+)
+def test_a_lost_pallet_matches_the_referee(referee: Referee, then: str) -> None:
+    solution = LOSE_A_PALLET + then
+    theirs, mine = referee.run(LOST_WORKLIST, solution), ours(LOST_WORKLIST, solution)
+    if theirs["error"] is None:
+        assert mine.violation is None
+        assert our_final(mine.world) == theirs["final"]
+    else:
+        assert (str(mine.violation.timestep), mine.violation.rule.referee) == REFEREE_ERROR.match(
+            theirs["error"]
+        ).groups()
+
+
+def test_file_order_decides_which_pallet_is_lost(referee: Referee) -> None:
+    """Swap the two move lines of timestep 2, keeping the robot IDs: now nothing is lost."""
+    reordered = LOSE_A_PALLET.replace("2 0 move 9 5\n2 1 move 11 4", "2 1 move 11 4\n2 0 move 9 5")
+    assert reordered != LOSE_A_PALLET
+    for solution, lost in ((LOSE_A_PALLET, {0}), (reordered, set())):
+        assert ours(LOST_WORKLIST, solution).world.lost == lost
+        assert (referee.run(LOST_WORKLIST, solution + "3 0 undock 10 5")["error"] is None) == (not lost)
 
 
 @pytest.mark.parametrize("pallet", ["30 30 0", "11 20 0"], ids=["no pallet there", "not docked to it"])
