@@ -30,7 +30,9 @@ jobs:
           node vendor/ti-testbench/verify_original.mjs > report.md
           echo "status=$?" >> "$GITHUB_OUTPUT"
           cat report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
       - name: Open or update the drift issue
+        id: issue
         if: steps.verify.outputs.status == '1'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -40,11 +42,26 @@ jobs:
             --jq ".[] | select(.title == \"$title\") | .number" | head -n 1)
           if [ -n "$number" ]; then
             gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$number" -F body=@report.md > /dev/null
-            echo "Updated the open drift issue #$number."
+            url="https://github.com/$GITHUB_REPOSITORY/issues/$number"
+            echo "Updated the open drift issue: $url"
           else
-            gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$title" -F body=@report.md --jq .html_url
+            url=$(gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$title" -F body=@report.md --jq .html_url)
+            echo "Opened a drift issue: $url"
           fi
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "**Drift issue: $url**" >> "$GITHUB_STEP_SUMMARY"
       # Exit 1 (drift) and 2 (couldn't reach the site) both mark the run red; only drift files an issue.
+      # The ::error:: line shows up under "Annotations" on the run page, so the reason
+      # (and the issue to read next) is visible without opening any step's log.
       - name: Fail the run unless the check passed
         if: steps.verify.outputs.status != '0'
-        run: exit 1
+        env:
+          STATUS: ${{ steps.verify.outputs.status }}
+          ISSUE_URL: ${{ steps.issue.outputs.url }}
+        run: |
+          if [ "$STATUS" = "1" ]; then
+            echo "::error title=Upstream testbench changed::See $ISSUE_URL (the full report is in this run's Summary)"
+          else
+            echo "::error title=Couldn't check the upstream testbench::The site was unreachable or returned an error; see the run's Summary. No issue was filed."
+          fi
+          exit 1
