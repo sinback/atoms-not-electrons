@@ -7,3 +7,6 @@ __pycache__/
 .coverage
 .coverage.*
 htmlcov/
+
+# Generated solution files: rebuild with `python3 -m naive STYLE` (see naive/README.md).
+solutions/

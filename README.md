@@ -2,7 +2,7 @@
 
 A planner for a fleet of warehouse robots, written for [Tutor Intelligence](https://tutorintelligence.com)'s take-home challenge. Five robots on a 60×40 grid must fulfill 1,000 orders as fast as possible, picking items from pallets, delivering orders at the top row, and dragging empty pallets to the bottom row to refill. The score is the total number of timesteps. The full problem statement is [`PROJECT_INSTRUCTIONS.md`](PROJECT_INSTRUCTIONS.md).
 
-> **Status:** Milestones 0 (repository guardrails) and 1 (worklist parser) are done. See [`MILESTONES.md`](MILESTONES.md), and [`STORYTELLING.md`](STORYTELLING.md) for the reasoning behind each step.
+> **Status:** Milestones 0 (repository guardrails), 1 (worklist parser), 2 (reference validator) and 5 (naive single-robot solutions, best score 172,541) are done. See [`MILESTONES.md`](MILESTONES.md), and [`STORYTELLING.md`](STORYTELLING.md) for the reasoning behind each step.
 
 ## Layout
 
@@ -12,6 +12,7 @@ A planner for a fleet of warehouse robots, written for [Tutor Intelligence](http
 | `worklists/BIG_ORDER.txt` | The input we're solving. **Protected.** |
 | `worklists/invalid/` | Single-fault malformed worklists for parser tests (see its README) |
 | `src/warehouse/` | The planner package: domain model, worklist parser, CLI |
+| `naive/` | Quick single-robot solvers, our safety-net submission (see its README). They write solution files to `solutions/`, which isn't committed. |
 | `docs/design/` | Design notes for the solver, written before the code |
 | `vendor/ti-testbench/` | The official testbench's rules engine (verbatim, plus a readable port proven equivalent), used as our reference validator. Its README documents the rules as the referee enforces them. The verbatim `original.mjs` is **Protected**. |
 | `guardrails/` | Stdlib-only code that keeps the protected files intact |

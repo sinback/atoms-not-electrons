@@ -13,7 +13,11 @@
    - Same semantics as the reference, but stricter where the README is: no two entities in one cell, even when moving simultaneously, and no head-on swaps. Trains (a robot moving into a cell being vacated in the same direction) are allowed.
    - Fast enough to sit inside a solver's search loop.
    - Consider an ECS-style live state (entities, plain-data components, per-tick systems in the referee's action order). See [`docs/design/advertisements.md`](docs/design/advertisements.md).
-4. ASCII visualizer: frame snapshots that agents and humans can both read, then a step-through viewer.
-5. Naive baseline: one robot, no docking. Validate it locally, and submit it early as a safety net.
+4. ~~ASCII visualizer: frame snapshots that agents and humans can both read, then a step-through viewer.~~ **Dropped.**
+   - The official testbench already steps through any solution file, and it handled our 172,541-timestep one. A viewer of our own would duplicate it.
+   - We also don't want a rendering we wrote ourselves to be treated as evidence that a solution works. Evidence comes from the referee. To diagnose a rejected timestep, the simulator already reports the rule, the timestep and the robot, and its state can be queried directly.
+5. ✅ Naive baseline: one robot. Validate it locally, and submit it early as a safety net.
+   - Done ahead of milestones 3 and 4, to have something valid to submit. Two styles in [`naive/`](naive/README.md), both accepted by the vendored referee: a milk run (299,257 timesteps) and a "supermarket" shelf at the top row (172,541). The supermarket was submitted on 2026-12-01 and is on the leaderboard at 172,541.
+   - "No docking" turned out to be impossible: 44 SKUs have more demand than starting stock, so even the naive robot drags pallets to the bottom row.
 6. Optimize: multiple robots in parallel, docking high-runner pallets near the fulfillment row, batching replenishment, and anything else the score rewards.
    - Starting direction: pallets advertise through per-SKU distance fields, robots carrying high-runner pallets act as mobile shelves, and tasks bid for robots in a per-tick market. See [`docs/design/advertisements.md`](docs/design/advertisements.md).

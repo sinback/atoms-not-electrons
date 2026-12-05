@@ -142,6 +142,26 @@ Branch coverage went from 89% to 100%. We set the threshold at 95%, not 100%. It
 
 ---
 
+## Milestone 5 (early): two naive solutions, and an idea the referee vetoed
+
+**Why now.** The simulator (milestone 3) was still in review and we had nothing to submit. A valid score on the board matters more than the order of our milestones, so we built the naive baseline first, outside the quality gates, in [`naive/`](naive/README.md). The careful work resumes after it.
+
+**Why milestone 4 (the ASCII visualizer) was skipped, then dropped.** It was skipped at first for the same reason as the rest: it wasn't needed to get a valid score. Then sinback uploaded the 172,541-timestep file to the official testbench, which stepped through it without trouble, so a viewer of our own would only duplicate that one. The deeper reason is about evidence. sinback has watched capable agents draw an ASCII picture of their own output, look at it, and call the work correct. A rendering the solver's author wrote is not a judge. Here we have a real one: the referee accepts a solution at a score or it doesn't. And when a timestep is rejected, the simulator already names the rule, the timestep and the robot, and its state can be queried directly, which is exact where a picture has to be read by eye. So the rule from here is: look however is convenient, but believe only the referee. `MILESTONES.md` marks milestone 4 as dropped.
+
+**The idea that didn't survive the rules.** sinback's first plan was charmingly lazy: robot storage is unlimited, so let one robot pick *everything*, drive to the top row, and fulfill all 1,000 orders in the last thousand timesteps. Reading the referee settled it: `fulfill` succeeds only when the robot's whole storage equals one order exactly, and then empties it. A two-order toy worklist confirmed it (`error M: robot storage doesn't match any order`). Unlimited storage is worth exactly one order.
+
+**What survived was the shape of the idea:** do all the hauling up front, then finish the orders without leaving the fulfillment row. That became style B.
+
+**Style A, the milk run (299,257).** One robot, orders in file order, nearest needed pallet first, fulfill, repeat. The instructions suggest starting with "no docking", but the data rules that out: 44 SKUs have more demand than starting stock. So the robot refills by the simplest rule we could think of: the moment a pallet is emptied, drag it to the bottom row and put it back. No pallet is ever found empty, so nothing needs planning.
+
+**Style B, the supermarket (172,541).** The robot first drags one pallet of every SKU into a shelf on rows 0 and 2, then walks row 1 between them: one sweep per order, one step up into a gap to fulfill. The layout came from one constraint: a docked pallet keeps its offset from the robot, and a rack pallet can only be docked from the aisle, so it always hangs off the robot's left or right. Every shelf cell therefore needs a free cell beside it at the moment it's filled. Row 2 fills from both ends toward a 2-wide exit, row 0 leaves every third cell empty (those gaps double as the fulfill spots), and that gives 98 cells for 100 SKUs. The two rarest SKUs sit just below the exit.
+
+**Two bugs the first run found.** (1) Robot 1 starts exactly where pallet 77 has to be pulled out of its rack, so the "idle robots are just walls" shortcut failed; now the four idle robots are parked against the right wall first (156 timesteps). (2) A shelf pallet can hold fewer items than one order wants, so picking now loops: take what's there, refill, take the rest.
+
+**Checked three ways.** The vendored referee accepts both files, the stricter simulator from the open simulator PR agrees on both scores, and sinback's upload to the real testbench showed 172,541 for style B, the score now on the leaderboard. The solution files themselves aren't committed: nobody can review hundreds of thousands of robot moves. A test regenerates style B on every run and checks that it's byte for byte the file that was submitted, and that the referee still gives it the same score. Neither solution uses the validator gaps: only one robot moves at a time.
+
+**What the numbers say about the real solver.** In style B, 64,506 timesteps are picks and about 68,000 are one robot walking a 60-cell lane; refills are 30,834. One robot can't go below roughly 65,500. Everything worth having from here comes from the other four robots working in parallel, which is the next phase.
+
 ## Milestone 6: five robots, four lanes, and a climb from 52,986 to 35,985
 
 This entry covers two days of work on the multi-robot solver in `fleet/`. It is long on purpose: the reasoning changed several times, and the numbers are what changed it.
