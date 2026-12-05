@@ -10,8 +10,9 @@ matching the parser's two phases:
   describes breaks the rules (no robots, off-grid positions, collisions,
   undefined SKUs, ...).
 
-Solution-file errors (SolutionError) cover the submission format.
-TODO #20: refer to table of submission format errors
+Solution-file errors (SolutionError) cover the submission format. Each mirrors one of the
+referee's SB1-SB7 checks; vendor/ti-testbench/README.md, "The referee's error codes", lists
+them with our matching class.
 
 Every error renders like a compiler diagnostic:
 
