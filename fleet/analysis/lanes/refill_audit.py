@@ -5,7 +5,7 @@
 
 Use it when deciding when a pallet should be refilled. Taken too early, a trip carries
 capacity back that was never used; too late, pickers wait while it is away. The first form
-runs the solver with its default tuning, reads `Solver.refill_log` (logging only: the
+runs the solver with its default tuning, reads `Solver.logs.refills` (logging only: the
 solution file is byte-for-byte what `python3 -m fleet` writes), and prints how full each
 pallet was when taken and how long it was gone. With --solution it also writes that file and
 cross-checks every logged stock against the file's pick lines, so the log can be trusted.
@@ -73,20 +73,21 @@ def cross_check(log: list[Refill], solution: Path) -> int:
 
 
 def report(solver: Solver) -> None:
-    log = solver.refill_log
+    log = solver.logs.refills
     trips: dict[int, list[Refill]] = defaultdict(list)
     for r in log:
         trips[r.trip].append(r)
     size = {t: len(rs) for t, rs in trips.items()}
 
     print(
-        f"score {solver.done_at}; refills {solver.refills} in {solver.trip_count} trips (solver's counters)"
+        f"score {solver.score()}; refills {solver.stats.refills} in {solver.stats.trip_count} trips "
+        "(solver's counters)"
     )
     print(f"refill log: {len(log)} refills in {len(trips)} trips")
     print("trips by number of pallets carried:", dict(sorted(Counter(size.values()).items())))
-    print(f"trips started but abandoned before refilling anything: {solver.trips_started - len(trips)}")
+    print(f"trips started but abandoned before refilling anything: {solver.logs.trips_started - len(trips)}")
     where = {
-        t: "wall" if rs[0].pallet in solver.wall_side else f"row {ROW_Y.index(rs[0].slot[1])}"
+        t: "wall" if rs[0].pallet in solver.layout.wall_side else f"row {ROW_Y.index(rs[0].slot[1])}"
         for t, rs in trips.items()
     }
     print(
@@ -125,7 +126,7 @@ def report(solver: Solver) -> None:
 
     floor = {
         sku: max(0, math.ceil(solver.wl.total_demand[sku] / solver.wl.sku_capacities[sku]) - n)
-        for sku, n in Counter(solver.sku).items()
+        for sku, n in Counter(solver.layout.sku).items()
     }
     print(
         f"fewest refills any solver could make (per SKU, ceil(demand / capacity) - pallets): "
@@ -136,21 +137,22 @@ def report(solver: Solver) -> None:
     # The floor leaves the least possible on the shelf, so the refills above it split exactly
     # into stock thrown back and stock left over beyond what the floor leaves.
     left = Counter()
-    for p, st in enumerate(solver.stock):
-        left[solver.sku[p]] += st
+    for p, st in enumerate(solver.pallets.stock):
+        left[solver.layout.sku[p]] += st
     excess = 0.0
-    for sku, n in Counter(solver.sku).items():
+    for sku, n in Counter(solver.layout.sku).items():
         cap = solver.wl.sku_capacities[sku]
         excess += (left[sku] - ((n + floor[sku]) * cap - solver.wl.total_demand[sku])) / cap
     print(
-        f"stock still on the pallets when the run ends: {sum(solver.stock)} units, "
-        f"{sum(st / c for st, c in zip(solver.stock, solver.cap, strict=True)):.1f} pallet-loads, "
+        f"stock still on the pallets when the run ends: {sum(solver.pallets.stock)} units, "
+        f"{sum(st / c for st, c in zip(solver.pallets.stock, solver.layout.cap, strict=True)):.1f} "
+        "pallet-loads, "
         f"of which {excess:.1f} more than the fewest refills would leave"
     )
     above = len(log) - sum(floor.values())
     print(f"so the {above} refills above the floor = {loads:.1f} thrown back + {excess:.1f} left over")
     last = {r.pallet: r for r in sorted(log, key=lambda r: r.ready_at)}
-    used = sorted((1 - solver.stock[p] / r.capacity, r.ready_at) for p, r in last.items())
+    used = sorted((1 - solver.pallets.stock[p] / r.capacity, r.ready_at) for p, r in last.items())
     print(
         f"a pallet's last refill: {len(used)} pallets; the share of that refill used by the end, "
         f"median {statistics.median(u for u, _ in used):.0%}; "
@@ -174,9 +176,9 @@ def report(solver: Solver) -> None:
             f"  {label}: median {statistics.median(group):g}, 90th {quantile(group, 0.9)}, max {max(group)}"
         )
     away = sum(r.ready_at - r.docked_at for r in log)
-    print(f"pallet-timesteps away in all: {away} ({away / solver.done_at:.2f} pallets away on average)")
+    print(f"pallet-timesteps away in all: {away} ({away / solver.score():.2f} pallets away on average)")
 
-    print("\n## Found too low by a picker before it was back (Solver.starved)")
+    print("\n## Found too low by a picker before it was back (Solver.pallets.starved)")
     for label, group in (
         ("main", [r for r in log if r.main]),
         ("companion", [r for r in log if not r.main]),
@@ -188,13 +190,15 @@ def report(solver: Solver) -> None:
     print("\n## Refills per row")
     print("| row | y | refills | of which companions | pallets in row | refills per pallet |")
     print("|---|---|---|---|---|---|")
-    in_row = Counter(y for p, (_x, y) in solver.slot.items() if p not in solver.wall_side)
+    in_row = Counter(y for p, (_x, y) in solver.layout.slot.items() if p not in solver.layout.wall_side)
     for i, y in enumerate(ROW_Y):
-        group = [r for r in log if r.slot[1] == y and r.pallet not in solver.wall_side]
+        group = [r for r in log if r.slot[1] == y and r.pallet not in solver.layout.wall_side]
         companions = sum(not r.main for r in group)
         print(f"| {i} | {y} | {len(group)} | {companions} | {in_row[y]} | {len(group) / in_row[y]:.2f} |")
-    walls = [r for r in log if r.pallet in solver.wall_side]
-    print(f"| wall | - | {len(walls)} | {sum(not r.main for r in walls)} | {len(solver.wall_side)} | - |")
+    walls = [r for r in log if r.pallet in solver.layout.wall_side]
+    print(
+        f"| wall | - | {len(walls)} | {sum(not r.main for r in walls)} | {len(solver.layout.wall_side)} | - |"
+    )
 
     print("\n## The ten most refilled SKUs")
     print(
@@ -203,12 +207,12 @@ def report(solver: Solver) -> None:
     )
     print("|---|---|---|---|---|---|---|---|")
     per_sku = Counter(r.sku for r in log)
-    pallets = Counter(solver.sku)
+    pallets = Counter(solver.layout.sku)
     for sku, n in sorted(per_sku.items(), key=lambda kv: (-kv[1], kv[0]))[:10]:
         rows = sorted({ROW_Y.index(p[1]) for p in (r.slot for r in log if r.sku == sku) if p[1] in ROW_Y})
         cap = solver.wl.sku_capacities[sku]
         fill = statistics.median(r.stock / r.capacity for r in log if r.sku == sku)
-        where = "wall" if any(r.pallet in solver.wall_side for r in log if r.sku == sku) else rows
+        where = "wall" if any(r.pallet in solver.layout.wall_side for r in log if r.sku == sku) else rows
         print(
             f"| {sku} | {n} | {floor[sku]} | {pallets[sku]} | {cap} | {solver.wl.total_demand[sku]} "
             f"| {where} | {fill:.0%} |"
@@ -222,11 +226,11 @@ def run(tuning: Tuning) -> tuple[Tuning, dict | None]:
         solver.solve()
     except RuntimeError:
         return tuning, None
-    log = solver.refill_log
+    log = solver.logs.refills
     return tuning, {
-        "score": solver.done_at,
-        "trips": solver.trip_count,
-        "refills": solver.refills,
+        "score": solver.score(),
+        "trips": solver.stats.trip_count,
+        "refills": solver.stats.refills,
         "loads": sum(r.stock / r.capacity for r in log),
         "starved": sum(r.starved for r in log),
         "away": sum(r.ready_at - r.docked_at for r in log),
@@ -298,10 +302,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.solution:
         args.solution.parent.mkdir(parents=True, exist_ok=True)
         args.solution.write_text(solver.fleet.solution_text())
-        wrong = cross_check(solver.refill_log, args.solution)
+        wrong = cross_check(solver.logs.refills, args.solution)
         print(
             f"\ncross-check against {args.solution}: "
-            f"{wrong} of {len(solver.refill_log)} logged stocks disagree"
+            f"{wrong} of {len(solver.logs.refills)} logged stocks disagree"
         )
     return 0
 

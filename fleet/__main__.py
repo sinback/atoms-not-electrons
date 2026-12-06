@@ -32,12 +32,12 @@ def main(argv: list[str] | None = None) -> int:
         # e.g. lanes-2222_37106.txt, or lanes-1111_38294_swaps.txt if robots may trade places
         widths = "".join(map(str, lanes.WIDTHS))
         swaps = "_swaps" if solver.tuning.swaps else ""
-        args.output = Path("solutions") / f"lanes-{widths}_{solver.done_at}{swaps}.txt"
+        args.output = Path("solutions") / f"lanes-{widths}_{solver.score()}{swaps}.txt"
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(solver.fleet.solution_text())
     print(
-        f"{solver.done_at} timesteps, {solver.refills} refills in {solver.trip_count} trips, "
-        f"{solver.floated} orders picked by the runner, "
+        f"{solver.score()} timesteps, {solver.stats.refills} refills in {solver.stats.trip_count} trips, "
+        f"{solver.stats.floated} orders picked by the runner, "
         f"{solver.fleet.searches} path searches -> {args.output}"
     )
     return 0

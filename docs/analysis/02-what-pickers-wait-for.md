@@ -18,7 +18,7 @@ The first command writes the 37,106 solution. The third runs the solver again wi
 
 ## Method
 
-**The log.** `Solver.skip_log` (in `fleet/lanes.py`, off by default) records every stop a picker skips, as (timestep, robot, pallet, reason):
+**The log.** `Solver.logs.skips` (in `fleet/lanes.py`, off by default) records every stop a picker skips, as (timestep, robot, pallet, reason):
 
 - **empty**: the pallet's stock is used up (`_next_stop`), or a wall pallet is short (`_wall_picks`);
 - **away**: the pallet is docked to the runner, about to be, or not yet back in its slot;

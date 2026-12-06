@@ -47,7 +47,7 @@ class Leg:
 def legs_of_setup(tuning: Tuning) -> tuple[list[Leg], Solver, int]:
     wl = load_worklist("worklists/BIG_ORDER.txt")
     solver = Solver(wl, tuning)
-    slots = set(solver.slot.values())
+    slots = set(solver.layout.slot.values())
     shelf_bottom = ROW_Y[-1] + 2
     legs: list[Leg] = []
     commit = bookings.Chain.commit
@@ -142,7 +142,7 @@ def main(argv: list[str] | None = None) -> int:
     for leg in legs:
         if leg.sides:
             heat[leg.a[0] // 2, leg.a[1] // 2] += leg.detour
-    marked = {(x // 2, y // 2) for x, y in solver.slot.values()}
+    marked = {(x // 2, y // 2) for x, y in solver.layout.slot.values()}
     marked |= {(p.position.x // 2, p.position.y // 2) for p in solver.wl.pallets}
     for y in range(20):
         row = ""

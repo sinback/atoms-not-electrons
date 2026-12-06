@@ -35,7 +35,7 @@ cells it will use; later planners route around those bookings; nothing is re-pla
 
 All in `fleet/lanes.py`:
 
-- `Solver.unassigned`: the orders nobody has taken yet.
+- `Solver.orders.unassigned`: the orders nobody has taken yet.
 - `Solver._choose_order(lane, side)`: **the auction.** When a picker is free, every
   unassigned order bids what it would cost that lane right now, and the cheapest wins. A
   stop whose pallet is away, about to be collected, or holds too little costs
@@ -112,7 +112,7 @@ letting a robot hold more than one order at a time.
 
 - `fleet.analysis.lanes.measure`: per-order time by kind, from a solution file.
 - `fleet/analysis/lanes/seeds.py`, `waiting.py`, `refill_audit.py`: the three studies, re-runnable.
-  The solver keeps `fulfil_log`, `skip_log` and `refill_log` for them.
+  The solver keeps `Solver.logs` (`fulfils`, `skips` and `refills`) for them.
 - `fleet/analysis/lanes/paired.py`: runs a baseline tuning and any number of variants on the
   same seeds and prints each difference with its standard error.
   `PYTHONPATH=src python3 -m fleet.analysis.lanes.paired '{}' '{"wait_for_cell": 0}' --seeds 16`.

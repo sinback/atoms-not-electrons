@@ -4,7 +4,7 @@ Issue: sinback/atoms-not-electrons#32. Run: the default tuning, score **37,106**
 
 ## How the numbers were made
 
-`fleet/lanes.py` now keeps a `refill_log`: one `Refill` record per pallet put back, with its trip, SKU, slot, stock and capacity when docked, the timestep it was docked, the timestep it was pickable again (`ready_at`), whether it was the trip's main target or a companion, and whether a picker had already found it too low to pick from (`Solver.starved`). Nothing in the solver reads the log. The solution file is byte-for-byte unchanged (SHA-256 `0feb595e…cab046` before and after), and `tests/test_fleet.py` now also checks that the log holds `refills` records across `trip_count` trips.
+`fleet/lanes.py` now keeps a refill log (`Solver.logs.refills`): one `Refill` record per pallet put back, with its trip, SKU, slot, stock and capacity when docked, the timestep it was docked, the timestep it was pickable again (`ready_at`), whether it was the trip's main target or a companion, and whether a picker had already found it too low to pick from (`Solver.starved`). Nothing in the solver reads the log. The solution file is byte-for-byte unchanged (SHA-256 `0feb595e…cab046` before and after), and `tests/test_fleet.py` now also checks that the log holds `refills` records across `trip_count` trips.
 
 ```bash
 PYTHONPATH=src python3 -m fleet                                                      # 37106 timesteps, 271 refills in 123 trips, ...

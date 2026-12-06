@@ -32,8 +32,8 @@ def test_setup_moves_every_pallet_to_its_slot_without_breaking_a_rule(tmp_path: 
     solver = Solver(load_worklist(REPO / "worklists/BIG_ORDER.txt"))
     fleet = solver.solve(setup_only=True)
 
-    assert not solver.jobs
-    assert sorted(fleet.pallet_cell) == sorted(solver.slot.values())
+    assert not solver.setup.jobs
+    assert sorted(fleet.pallet_cell) == sorted(solver.layout.slot.values())
     # The default settings must be the searched setup plan, with every switch on.
     tuning = solver.tuning
     assert tuning.step_in and tuning.haul_match > 0 and tuning.top_first > 0
@@ -51,7 +51,7 @@ def test_setup_moves_every_pallet_to_its_slot_without_breaking_a_rule(tmp_path: 
 
 def test_the_full_run_scores_what_we_claim(tmp_path: Path) -> None:
     solver = Solver(load_worklist(REPO / "worklists/BIG_ORDER.txt"))
-    solver.skip_log = []  # the analysis log (fleet/analysis/) must not change the run
+    solver.logs.skips = []  # the analysis log (fleet/analysis/) must not change the run
     solution = tmp_path / "fleet_lanes.txt"
     # Stopping and resuming, and going back to a snapshot, must not change the run at all
     # (fleet/checkpoint.py depends on it). So the claimed score is reached the hard way:
@@ -65,8 +65,8 @@ def test_the_full_run_scores_what_we_claim(tmp_path: Path) -> None:
     assert report["error"] is None
     assert (report["completed"], report["fulfilledOrders"], report["score"]) == (True, 1000, SCORE)
     # Which kinds of skip a run has depends on the run; only these three exist.
-    reasons = {reason for *_, reason in solver.skip_log}
+    reasons = {reason for *_, reason in solver.logs.skips}
     assert reasons and reasons <= {"empty", "away", "booked"}
     # The refill log (for fleet.analysis) records every refill and every completed trip.
-    assert len(solver.refill_log) == solver.refills
-    assert len({r.trip for r in solver.refill_log}) == solver.trip_count
+    assert len(solver.logs.refills) == solver.stats.refills
+    assert len({r.trip for r in solver.logs.refills}) == solver.stats.trip_count

@@ -12,7 +12,7 @@ reads the log and prints Markdown tables; `--also` shows another log beside them
 a changed solver against the same measurements.
 
 Every measurement comes from the lanes solver's own counters, its record of fulfilled orders
-(`Solver.fulfil_log`), or `fleet.analysis.lanes.measure` applied to the solution text it would write. A
+(`Solver.logs.fulfils`), or `fleet.analysis.lanes.measure` applied to the solution text it would write. A
 past result is in docs/analysis/01-what-makes-a-good-seed.md.
 """
 
@@ -45,10 +45,10 @@ PER_ORDER = {
 
 # (key, description) in the order the issue lists them; the report ranks them.
 LABELS = {
-    "refills": "refills (`solver.refills`)",
-    "trips": "refill trips (`solver.trip_count`)",
+    "refills": "refills (`solver.stats.refills`)",
+    "trips": "refill trips (`solver.stats.trip_count`)",
     "pallets per trip": "pallets per refill trip",
-    "floated": "orders picked by the runner (`solver.floated`)",
+    "floated": "orders picked by the runner (`solver.stats.floated`)",
     **{f"{name} per order": f"{name} per picker order" for name in PER_ORDER},
     "picker timesteps per order": "all picker timesteps per order (pick + fulfill + moves + idle)",
     "busiest lane orders": "orders handled in the busiest lane (runner's included)",
@@ -69,14 +69,14 @@ def run_one(seed: int) -> dict:
         f.write(solver.fleet.solution_text())
         f.close()
         score, per_picker = measure(f.name, WORKLIST)
-    assert score == solver.done_at, (score, solver.done_at)
+    assert score == solver.score(), (score, solver.score())
 
     pickers: Counter = Counter()
     for totals in per_picker.values():
         pickers.update(totals)
     whole = ("pick", "fulfill", "lane, along", "lane, row switch", "corridor", "idle")
 
-    lanes = Counter(lane for _, lane, _, _ in solver.fulfil_log)
+    lanes = Counter(lane for _, lane, _, _ in solver.logs.fulfils)
     lane_orders = [lanes[lane] for lane in range(len(LANES))]
 
     first_pick: dict[int, int] = {}
@@ -92,15 +92,15 @@ def run_one(seed: int) -> dict:
     # The runner's ends with its last action of any kind: it may end the run refilling.
     finished = {r: last_fulfil[r] for r in range(len(LANES))}
     finished[RUNNER] = last_action[RUNNER]
-    end_wait = [solver.done_at - 1 - t for t in finished.values()]
+    end_wait = [solver.score() - 1 - t for t in finished.values()]
 
     return {
         "seed": seed,
-        "score": solver.done_at,
-        "refills": solver.refills,
-        "trips": solver.trip_count,
-        "pallets per trip": solver.refills / solver.trip_count,
-        "floated": solver.floated,
+        "score": solver.score(),
+        "refills": solver.stats.refills,
+        "trips": solver.stats.trip_count,
+        "pallets per trip": solver.stats.refills / solver.stats.trip_count,
+        "floated": solver.stats.floated,
         **{f"{name} per order": pickers[kind] / pickers["orders"] for name, kind in PER_ORDER.items()},
         "picker timesteps per order": sum(pickers[k] for k in whole) / pickers["orders"],
         "lane orders": lane_orders,

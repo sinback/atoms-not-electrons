@@ -41,7 +41,7 @@ def score(job: tuple[dict, int, int]) -> int | None:
         solver.solve(give_up_at=give_up_at)
     except RuntimeError:  # stuck, or far too slow to matter
         return None
-    return solver.done_at
+    return solver.score()
 
 
 def main(argv: list[str] | None = None) -> int:

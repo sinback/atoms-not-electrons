@@ -90,7 +90,7 @@ def score(trial: tuple[Tuning, int]) -> int | None:
     except Exception as crash:  # a bug in the solver: report it, but don't lose the whole search
         print(f"CRASH {type(crash).__name__}: {crash} with {asdict(tuning)}", file=sys.stderr, flush=True)
         return None
-    return solver.done_at
+    return solver.score()
 
 
 def main(argv: list[str] | None = None) -> int:

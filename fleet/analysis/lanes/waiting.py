@@ -7,7 +7,7 @@ cause it: the answer says which SKUs to place, stock or refill differently. It i
 the lanes solver (robots 0-3 are its pickers), but the blame rules below apply to any solver
 that logs the stops it skips and why. It was first written for sinback/atoms-not-electrons#31.
 
-Runs the solver with its skip log on (`Solver.skip_log`), which records every stop a picker
+Runs the solver with its skip log on (`Solver.logs.skips`), which records every stop a picker
 skips: the timestep, the robot, the pallet and why (its pallet was empty, away being refilled,
 or the picker couldn't book its way to the standing cell). Then it replays the solution file
 for robots 0-3, the pickers, and blames each idle timestep and each backtracking move on the
@@ -51,7 +51,7 @@ HORIZON = 30  # timesteps after a "booked" skip in which to look for the robot h
 
 def run(tuning: Tuning, out: Path) -> Solver:
     solver = Solver(load_worklist(WORKLIST), tuning)
-    solver.skip_log = []
+    solver.logs.skips = []
     solver.solve()
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(solver.fleet.solution_text())
@@ -60,9 +60,9 @@ def run(tuning: Tuning, out: Path) -> Solver:
 
 def where(solver: Solver, pallet: int) -> tuple[int, str, int]:
     """(SKU, row, column) of a pallet's slot. Row is the shelf row 0-4, or the wall it stands at."""
-    x, y = solver.slot[pallet]
+    x, y = solver.layout.slot[pallet]
     row = str(ROW_Y.index(y)) if x in SHELF_X else ("wall L" if x < SHELF_X[0] else "wall R")
-    return solver.sku[pallet], row, x
+    return solver.layout.sku[pallet], row, x
 
 
 def replay(path: Path, robots: range) -> tuple[int, dict]:
@@ -138,10 +138,10 @@ def blame(solver: Solver, robot: int, events: list[int], picks: dict) -> list[tu
     (NOBODY, "none") if no skipped stop is outstanding.
     """
     by_time: dict[int, list[tuple[int, str, float]]] = defaultdict(list)
-    for t, r, pallet, reason in solver.skip_log or ():
+    for t, r, pallet, reason in solver.logs.skips or ():
         if r != robot:
             continue
-        times = picks.get(solver.slot[pallet], [])
+        times = picks.get(solver.layout.slot[pallet], [])
         i = bisect.bisect_left(times, t)
         resolved = times[i] if i < len(times) else float("inf")
         by_time[t].append((pallet, reason, resolved))
@@ -184,7 +184,7 @@ def visits(track: tuple[list[int], list[tuple[int, int]]], cell: tuple[int, int]
 
 def next_pick(solver: Solver, picks: dict, t: int) -> int:
     """The pallet the robot picks next after timestep t, or NOBODY."""
-    at = {cell: pallet for pallet, cell in solver.slot.items()}
+    at = {cell: pallet for pallet, cell in solver.layout.slot.items()}
     soonest = min(
         (
             (times[i], cell)
@@ -237,7 +237,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     solver = run(Tuning(**json.loads(args.tuning)), args.out)
-    print(f"score {solver.done_at}; {len(solver.skip_log)} skip events logged; solution -> {args.out}")
+    print(f"score {solver.score()}; {len(solver.logs.skips)} skip events logged; solution -> {args.out}")
     if args.compare:
         same = args.compare.read_bytes() == args.out.read_bytes()
         print(f"identical to {args.compare}: {same}")
@@ -307,20 +307,20 @@ def main(argv: list[str] | None = None) -> int:
     sku_back: Counter = Counter()
     for counts, into in ((idle_by, sku_idle), (back_by, sku_back)):
         for pallet, c in counts.items():
-            into[NOBODY if pallet == NOBODY else solver.sku[pallet]] += c
+            into[NOBODY if pallet == NOBODY else solver.layout.sku[pallet]] += c
     concentration("idle, by SKU", sku_idle, idle_t, "SKUs")
     concentration("backtracking, by SKU", sku_back, real_back, "SKUs")
 
-    log = [e for e in solver.skip_log if e[1] in pickers]
+    log = [e for e in solver.logs.skips if e[1] in pickers]
     events = Counter(reason for *_, reason in log)
     # (robot, pallet, picked at) -> (first skipped at, first reason)
     episodes: dict[tuple[int, int, float], tuple[int, str]] = {}
     for t, r, pallet, reason in log:
-        times = replayed[r]["picks"].get(solver.slot[pallet], [])
+        times = replayed[r]["picks"].get(solver.layout.slot[pallet], [])
         i = bisect.bisect_left(times, t)
         episodes.setdefault((r, pallet, times[i] if i < len(times) else float("inf")), (t, reason))
     by_episode = Counter(reason for _, reason in episodes.values())
-    wall = sum(1 for _, p, _ in episodes if solver.slot[p][0] not in SHELF_X)
+    wall = sum(1 for _, p, _ in episodes if solver.layout.slot[p][0] not in SHELF_X)
     print("\nskipped stops by reason (robots 0-3)")
     print(f"{'reason':12} {'events':>8} {'episodes':>9} {'idle blamed':>12} {'backtracking blamed':>20}")
     for reason in (*REASONS, "none"):
