@@ -8,5 +8,5 @@ __pycache__/
 .coverage.*
 htmlcov/
 
-# Generated solution files: rebuild with `python3 -m naive STYLE` (see naive/README.md).
+# Generated solution files: rebuild with `python3 -m naive STYLE` or `python3 -m fleet` (see naive/README.md and fleet/README.md).
 solutions/

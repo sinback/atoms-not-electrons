@@ -75,7 +75,7 @@ undock said. One timestep earlier, another robot's pallet had been in that cell.
 
 ## What we do about it
 
-Our planner books cells and times. `fleet/core.py` stops whoever plans second from *entering*
+Our planner books cells and times. `fleet/bookings.py` stops whoever plans second from *entering*
 a cell that anything else leaves in the same timestep. It did not stop whoever plans second
 from *leaving* a cell that an earlier plan's pallet enters in that timestep. `rings.RingChain`
 adds that rule for pallets (`tests/test_rings.py`,
