@@ -914,3 +914,15 @@ Things worth noticing in that:
 - **Every nudge kept is in the last fifth of the run.** The search tries late moments more often, because they are cheaper, and an early change has to survive everything after it. Both searches had nearly stopped finding anything by the fourth round.
 - **The searched setup plan did not produce the best run.** It is better on average by a margin we could not establish, and the best seed without it was simply a better seed. Choosing a seed and then polishing it is worth several times what the setup plan is.
 - **Where the solver stands without any luck:** the mean of 64 seeds is 33,803, with a standard deviation of 148. The lanes, tuned for two days, ended at 35,985.
+
+## Telling reviewers which files not to read
+
+PR #18 added 44 generated pictures and a test file that was far easier to check through those pictures than by reading it. The review showed that "don't read this" comes in kinds, and each needs its own mark:
+
+- **Generated** (`docs/rules/**`): nobody reads it. `.gitattributes` folds its diff on GitHub, and CI reruns the generator and fails on any difference, so skipping it is backed by a check. We confirmed in GitHub Linguist's docs that `linguist-generated` files are "suppressed in diffs"; we had only remembered that before.
+- **Checked through an artifact** (`tests/test_sim_rules.py`): written by hand, so "generated" would be a lie. It gets its own label, "check it with X instead".
+- **Read closely** (`tests/test_sim_differential.py`, `tests/test_sim_world.py`): a map that only lists what to skip is half a map.
+
+The marking lives in one checked-in file, `.github/review-map.toml`, and tools render it: a small script sorts a PR's changed files into the tiers, and a workflow keeps one sticky comment up to date. Tests check the real map against the repository, so a renamed file can't leave it stale.
+
+We left out Reviewable and Graphite: they would read this marking, not replace it, and they are a bigger ask of the team.
