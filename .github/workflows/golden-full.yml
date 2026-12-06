@@ -1,0 +1,25 @@
+name: golden-full
+
+# The slow half of `python3 -m warehouse.golden check`: every case, including the ones that take
+# minutes, plus the referee's engine and our simulator on each file. The fast half runs in the
+# default pytest in ci.yml. Never contacts the testbench's server.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  golden:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: PYTHONPATH=src python -m warehouse.golden check --referee

@@ -25,7 +25,7 @@ reads the solution file alone and prints two numbers:
 
 | # | Score | Rank reported after upload | What it was | Reproduce from | Head-on swaps |
 |---|---|---|---|---|---|
-| 1 | 172,541 | 86 | One robot, "supermarket" shelf at the top (`naive/`) | `main`: `PYTHONPATH=src python3 -m naive supermarket` (`tests/test_naive_smoke.py` checks it reproduces the uploaded file byte for byte) | 0 (one robot moves at a time) |
+| 1 | 172,541 | 86 | One robot, "supermarket" shelf at the top (`naive/`) | `main`: `PYTHONPATH=src python3 -m naive supermarket` (golden case `submission-1-supermarket`: `python3 -m warehouse.golden check --only 'submission-*'` checks it reproduces the uploaded file byte for byte) | 0 (one robot moves at a time) |
 | 2 | 52,986 | 41 | Five robots, four lanes, one-pallet refill runner | commit `760c728` | 0 (the planner couldn't produce them) |
 | 3 | 45,691 | 32 | Plus the three-pallet runner and the order auction | commit `91f04bf` | 0 (same) |
 | 4 | 40,797 | 28 | Plus the row lean, cached fields and the first tuning search | commit `097ce9b` | 0 (same) |
@@ -78,6 +78,10 @@ The instructions say "Don't spam", so uploads are deliberate. sinback's rule, as
 - **The same strategy, tuned further,** needs a large improvement to be worth another upload.
 
 Before that rule, the bar was simply a better score (submissions 1 to 4), and for a while "about 35,000 or better".
+
+## Keeping the record honest
+
+Each row that can be rebuilt has a golden case named after it, so a later commit can't silently stop reproducing it (two unuploaded rows below already did, when the rings moved a column east). `python3 -m warehouse.golden check --only 'submission-*' 'unuploaded-*' --referee` re-checks them (`--referee` also scores every file with the referee's engine and our simulator). The cases are in `naive/golden_cases.py` and `fleet/golden_cases.py`. Only submission 1 has one so far: the fleet solvers (rows 2 to 7 and the unuploaded ones) aren't on `main` yet, and their cases follow when they are. Rows that can't be rebuilt exactly, like 36,010 below, will be listed as known exceptions.
 
 ## Rules for keeping this file
 

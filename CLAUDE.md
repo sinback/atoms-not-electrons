@@ -40,6 +40,7 @@ Guardrails enforce this in layers (README, "Guardrails", has details): `permissi
   - If an "Upstream testbench changed" issue is open, our vendored copy may no longer match the referee: tell the user before relying on the reference validator.
   - Don't send anything to the testbench's server yourself; submitting is the user's call. Score locally instead: `node vendor/ti-testbench/cli.mjs`.
 - **Invalid worklist fixtures** (`worklists/invalid/`): consult the user before adding or changing one. Each must break exactly one rule (see that directory's README).
+- **Refactors:** before a change that should not alter any solution, run `PYTHONPATH=src python3 -m warehouse.golden compare --base origin/main` and paste its table into the PR (`.claude/skills/refactor-guard/SKILL.md`).
 - **Checks** (CI runs all of these; run them before pushing):
   - `ruff check . && ruff format --check .`
   - `python3 -m pytest --cov`: tests plus branch coverage, which fails below the `fail_under` in pyproject.toml

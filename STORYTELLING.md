@@ -937,3 +937,22 @@ Things worth noticing in that:
 - **Every nudge kept is in the last fifth of the run.** The search tries late moments more often, because they are cheaper, and an early change has to survive everything after it. Both searches had nearly stopped finding anything by the fourth round.
 - **The searched setup plan did not produce the best run.** It is better on average by a margin we could not establish, and the best seed without it was simply a better seed. Choosing a seed and then polishing it is worth several times what the setup plan is.
 - **Where the solver stands without any luck:** the mean of 64 seeds is 33,803, with a standard deviation of 148. The lanes, tuned for two days, ended at 35,985.
+
+---
+
+## A command for "did this refactor change any solution?" (issue #51)
+
+**The problem.** Curating the rings solver cut about 500 lines on the promise that nothing two-ring changed. The proof was a throwaway script: nine named `Tuning` configurations, the SHA-256 and score of each solution file before and after. That table is what made the cut trustworthy, and the same pattern kept being rebuilt by hand (a hard-coded hash in `tests/test_naive_smoke.py`, 35,985 re-derived for the lanes PR). Worse, two unuploaded SUBMISSIONS rows stopped reproducing when the rings moved a column east, and nobody noticed until someone ran them.
+
+**What we built.** `python3 -m warehouse.golden`, with a generic engine in `src/warehouse/golden.py` (inside the coverage and vulture gates) and the cases next to the solvers (`naive/golden_cases.py`, outside the gates like the solvers). `compare --base REF` is the refactor command: it runs the cases at `REF` in a temporary `git worktree`, runs them again in the working tree, and prints `SAME`, `DIFFERENT` or `UNBUILDABLE` per case, so nothing has to be recorded before editing. `diff` names the first timestep where two files diverge, `--referee` re-scores every file with the vendored testbench and our simulator, and `--coverage FILE` lists lines that no selected case executes (how the one-ring code was found).
+
+**Decisions worth recording.**
+- **The text is the identity, not the score.** Two runs can tie on score and still differ, so the manifest stores the SHA-256 of the solution text beside the score, follows and swaps.
+- **The engine is overlaid onto the old commit.** The commit being compared against has neither the engine nor the cases, so `compare` copies them into the worktree. A case whose settings no longer exist at one side (a knob removed on purpose) is reported `UNBUILDABLE`, not a crash.
+- **Cases are plain data: a name and a zero-argument callable.** The engine knows nothing about lanes or rings, so it never needs to change when a solver does.
+- **Determinism is enforced by a test:** two `record` runs with different worker counts must give byte-identical manifests.
+- **The first manifest entry is the uploaded file.** `submission-1-supermarket` replaces the constant in `tests/test_naive_smoke.py`; its SHA-256 is the one recorded when the file was uploaded, so the tool reproduces it.
+
+**Scope, honestly.** `fleet/` isn't on `main` yet (PRs #49 and #50 are open), so this PR ships the engine, the CLI, the naive cases and the wiring. The fleet cases (rows 2 to 7, the unuploaded rows, the rings and lanes refactor guards) need those PRs to land first, and so do issue #51's success criteria 1, 3 and 4. They are a follow-up, not forgotten.
+
+**Lesson:** a one-off verification script is a sign of a missing tool. The second time you write it, make it a command.

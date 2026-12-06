@@ -17,14 +17,16 @@ import pytest
 
 from naive.__main__ import main
 from warehouse import load_worklist
+from warehouse.golden import MANIFEST_PATH, read_manifest
 from warehouse.sim.actions import parse_solution
 from warehouse.sim.simulate import simulate
 
 REPO = Path(__file__).resolve().parent.parent
 BIG_ORDER = REPO / "worklists/BIG_ORDER.txt"
 
-# The file submitted to the leaderboard on 2026-12-01 (score 172,541).
-SUBMITTED_SUPERMARKET_SHA256 = "43e34a505376e2e299b918c8136dfe558391e749f84dd791a8b4837203a6d4dc"
+# The file submitted to the leaderboard on 2026-12-01 (score 172,541), recorded in the golden manifest
+# as the case `submission-1-supermarket` (`python3 -m warehouse.golden`).
+SUBMITTED_SUPERMARKET_SHA256 = read_manifest(REPO / MANIFEST_PATH)["submission-1-supermarket"]["sha256"]
 
 # 2 robots; 3 SKUs with capacity 3, so the orders below force several refills; 4 pallets in a
 # double rack (so each is dockable from one side only, like the real warehouse); 4 distinct orders.

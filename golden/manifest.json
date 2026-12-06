@@ -1,0 +1,26 @@
+{
+  "naive-milk-run": {
+    "follows": 0,
+    "score": 299257,
+    "sha256": "a2a26d7dbb09c17bc6e29d0f284392f6d41eca71295211edc76c59c56c8e68a0",
+    "swaps": 0
+  },
+  "naive-milk-run-tiny": {
+    "follows": 0,
+    "score": 559,
+    "sha256": "450438e218ab1a0019804acd0d5b95dda27ee88acf90cd25a084a425917c4854",
+    "swaps": 0
+  },
+  "naive-supermarket-tiny": {
+    "follows": 0,
+    "score": 743,
+    "sha256": "a771400839dd6d8cc788c8f18b057eacd4c849a8f7a8ed98fce532536038b722",
+    "swaps": 0
+  },
+  "submission-1-supermarket": {
+    "follows": 0,
+    "score": 172541,
+    "sha256": "43e34a505376e2e299b918c8136dfe558391e749f84dd791a8b4837203a6d4dc",
+    "swaps": 0
+  }
+}
