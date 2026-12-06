@@ -188,7 +188,7 @@ Branch coverage went from 89% to 100%. We set the threshold at 95%, not 100%. It
 
 ## Interlude: leaning the rows apart
 
-**Prompt:** `fleet.measure` showed the pickers spending 23.3 moves per order just switching between the two pallet rows of their lane. Every row put its busiest SKUs in the middle, so mid-lane both rows held what nearly every order needs. The idea (issue #27): make alternate rows lean opposite ways, busiest SKUs toward the left in the three-pallet rows and toward the right in the two-pallet rows, so in each half of a lane one row does most of the work.
+**Prompt:** `fleet.analysis.lanes.measure` showed the pickers spending 23.3 moves per order just switching between the two pallet rows of their lane. Every row put its busiest SKUs in the middle, so mid-lane both rows held what nearly every order needs. The idea (issue #27): make alternate rows lean opposite ways, busiest SKUs toward the left in the three-pallet rows and toward the right in the two-pallet rows, so in each half of a lane one row does most of the work.
 
 **We measured a dial, not a single switch.** One parameter sets how far each row's busiest point sits from the centre. Ten settings, every score confirmed by the referee: the score fell steadily from 52,986 to **45,210 (−15%)**, and row switches from 23.3 to 14.0. Keeping the four busiest SKUs central and leaning the rest did worse (49,314). The table is in `fleet/README.md`.
 
@@ -258,7 +258,7 @@ The rules that came out of it: a picker with nothing it can pick moves to the fa
 
 ### Measuring instead of estimating
 
-Our guesses about where the time went had been wrong twice, so we wrote `fleet.measure`. It reads only the solution file, and sorts every picker timestep into picking, moving along the lane, switching between the lane's two rows, corridor travel, backtracking, and standing idle. At 47,765, per order:
+Our guesses about where the time went had been wrong twice, so we wrote `fleet.measure` (now `fleet.analysis.lanes.measure`). It reads only the solution file, and sorts every picker timestep into picking, moving along the lane, switching between the lane's two rows, corridor travel, backtracking, and standing idle. At 47,765, per order:
 
 | | Timesteps per order |
 |---|---|
@@ -541,7 +541,7 @@ The arithmetic says why no dance of this kind can win here. Trips make about 1,4
 
 Robots getting in each other's way is the smallest part. The rack blocks are worth more than twice as much, and all of it is loaded walking: a robot with a pallet on each side is three cells wide and cannot go where an empty robot can (empty robots lose nothing to detours). The largest part is handling and ordering: 490 docks and 490 undocks where 240 of each would do, the 15 pallets staged and hauled twice, and trips that are longer than the toy's because pallets must leave in a workable order.
 
-**A map of the friction, and what it showed.** `fleet/analysis/friction_map.py` lists every walk between two dockings and counts its moves beyond the straight-line distance. Loaded robots make 1,650 such detour moves (16% of setup); empty ones 64. We expected the rack blocks to be the trouble. They are not: gathering inside the racks accounts for under 200. The worst walks are all the same kind, for example a robot with a pallet on each side going from (30, 1) to (32, 7), 8 cells away, in 60 moves. It is in the middle of one lane and needs the next lane but one. The rows between are already filled, so they are walls 54 cells long, and it walks out to the end of the lane, round, and back in. The same thing happens to a robot arriving from the racks with three pallets for a slot in the middle of the shelf (608 detour moves over 69 such walks).
+**A map of the friction, and what it showed.** `fleet/analysis/lanes/setup_friction_map.py` lists every walk between two dockings and counts its moves beyond the straight-line distance. Loaded robots make 1,650 such detour moves (16% of setup); empty ones 64. We expected the rack blocks to be the trouble. They are not: gathering inside the racks accounts for under 200. The worst walks are all the same kind, for example a robot with a pallet on each side going from (30, 1) to (32, 7), 8 cells away, in 60 moves. It is in the middle of one lane and needs the next lane but one. The rows between are already filled, so they are walls 54 cells long, and it walks out to the end of the lane, round, and back in. The same thing happens to a robot arriving from the racks with three pallets for a slot in the middle of the shelf (608 detour moves over 69 such walks).
 
 So the shelf gets in its own way as it is built. The fix is an order, as the user guessed: fill the far rows first, and a loaded robot walks up through rows that are still empty. `Tuning.top_first` adds a cost per row of depth when a robot chooses what to haul. With no search, setup goes from 2,076 to 1,956, and with the step-in move from 1,990 to 1,873; detour moves fall from 1,650 to about 1,170.
 
@@ -682,7 +682,7 @@ While working on one-cell-wide lanes, sinback reversed that for swaps. The reaso
 What changed in the code:
 
 - The planner has a switch, `Tuning.swaps`, off by default. With it on, a robot's body may enter a cell another robot's body leaves in the same timestep.
-- `fleet.measure` counts, from the solution file alone, both follows (a robot stepping into a cell another is leaving for elsewhere, which the rules allow) and head-on swaps (the gap).
+- `fleet.analysis.passes` counts, from the solution file alone, both follows (a robot stepping into a cell another is leaving for elsewhere, which the rules allow) and head-on swaps (the gap).
 - The simulator stays strict by default but takes `allow_swaps`, so it can still cross-check a solution that swaps. A swap involving a pallet is still an error.
 
 Two things we learned doing it. First, we had described our own planner wrongly: it never forbade following, only head-on swaps. The counter found 145 follows in a solution we had believed contained none. They arise when a robot that plans later steps out of a cell just before an earlier-planned robot arrives, and they are legal. Second, swaps buy nothing in the current design (37,784 with them and 37,755 without, over four seeds), because no two robots ever need to pass in a one-cell space. They are an enabler for narrow lanes, where a second robot in a lane has no other way past.
@@ -724,7 +724,7 @@ Our best score, 37,106, came from a tuning search that also chose a random seed.
 
 Issue sinback/atoms-not-electrons#31 asked which pallets the pickers wait for and walk back to. We added a log of every stop a picker skips (off by default; the run is byte-identical with it on) and blamed each idle timestep and backtracking move on a pallet. The full write-up is `docs/analysis/02-what-pickers-wait-for.md`. Three things surprised us:
 
-- **`fleet.measure` counts one move per order as backtracking that isn't.** It measures an order's spread from the first move's destination, not from where the robot started. Real backtracking is 3.1 per order, not 4.1.
+- **`fleet.analysis.lanes.measure` counts one move per order as backtracking that isn't.** It measures an order's spread from the first move's destination, not from where the robot started. Real backtracking is 3.1 per order, not 4.1.
 - **Backtracking is concentrated, but not because of stock.** Six pallets cause half of it, all of them busy SKUs at the lane ends, and the usual reason is a standing cell the runner has booked.
 - **Half of the idle time is waiting planned into routes,** which no log of skipped stops sees. We only found it because the first attribution left half the idle time unexplained.
 
@@ -770,7 +770,7 @@ Floor driving is about 6,650 robot-timesteps in all. The surprise: 37 of the 117
 
 **Wider lanes: ruled out on arithmetic.** In a 3-cell lane a picker needs two moves to switch rows, not one. At 14.1 switches per order and about 230 orders per picker, that is roughly +3,000 on the score, more than the whole floor-driving pool. A 4-cell lane is worse. We didn't run it.
 
-**The pretend refill row.** The analogy that made it click: before designing a carpool to the grocery store, ask how much time you'd save if the store moved next door. `Tuning.refill_y` (default 39) makes the planner refill at a row nearer the shelf. Everything else stays real. The solutions it writes are not legal, and only the solver's own score is read. That bounds every "fewer or shorter floor drives" idea at once. Sixteen paired seeds (100–115, `fleet.analysis.paired`), in clock timesteps:
+**The pretend refill row.** The analogy that made it click: before designing a carpool to the grocery store, ask how much time you'd save if the store moved next door. `Tuning.refill_y` (default 39) makes the planner refill at a row nearer the shelf. Everything else stays real. The solutions it writes are not legal, and only the solver's own score is read. That bounds every "fewer or shorter floor drives" idea at once. Sixteen paired seeds (100–115, `fleet.analysis.lanes.paired`), in clock timesteps:
 
 | Refill row | Drive per trip, about | Mean | Change |
 |---|---|---|---|
@@ -798,7 +798,7 @@ The same settings win at short trips and lose at real ones, so the default tunin
 
 **What it means for the bus stop above.** Its bound (about 2,100) and the gap build that lost were both measured with today's tuning, which this result says is fitted to long trips. A bus stop also makes trips quicker, so its bound is probably understated too, and part of the gap build's loss may be the trigger rather than the layout. We haven't measured either; the cheap check is the same `urgent` grid.
 
-**Lessons.** A ceiling measured with a tuning fitted to the old design understates the ceiling, here by more than 40%. Judge a refill change with `urgent` retuned, or it will look worse than it is. And "the gain bends" is a claim about the instrument until the instrument has been retuned. The tools: `Tuning.refill_y` (experiment only), `fleet/analysis/refill_floor.py`, `fleet/analysis/orders_within.py`, and `fleet.analysis.paired` with `--first-seed` for the fresh seeds.
+**Lessons.** A ceiling measured with a tuning fitted to the old design understates the ceiling, here by more than 40%. Judge a refill change with `urgent` retuned, or it will look worse than it is. And "the gain bends" is a claim about the instrument until the instrument has been retuned. The tools: `Tuning.refill_y` (experiment only), `fleet/analysis/refill_floor.py`, `fleet/analysis/orders_within.py`, and `fleet.analysis.lanes.paired` with `--first-seed` for the fresh seeds.
 
 ## Interlude: the comb is set aside; one ring and two rings are next
 

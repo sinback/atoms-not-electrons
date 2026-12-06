@@ -8,8 +8,8 @@ Issue: sinback/atoms-not-electrons#32. Run: the default tuning, score **37,106**
 
 ```bash
 PYTHONPATH=src python3 -m fleet                                                      # 37106 timesteps, 271 refills in 123 trips, ...
-PYTHONPATH=src python3 -m fleet.analysis.refill_audit --solution solutions/refill_audit.txt   # every table below except the last
-PYTHONPATH=src python3 -m fleet.analysis.refill_audit --sweep                        # the last table (35 runs, about 3 minutes on 4 cores)
+PYTHONPATH=src python3 -m fleet.analysis.lanes.refill_audit --solution solutions/refill_audit.txt   # every table below except the last
+PYTHONPATH=src python3 -m fleet.analysis.lanes.refill_audit --sweep                        # the last table (35 runs, about 3 minutes on 4 cores)
 ```
 
 The stock logged for each pallet is cross-checked independently: capacity minus the `pick` lines at its slot since it last came back equals the logged stock for **all 271 refills** (the script's last line).
@@ -95,7 +95,7 @@ SKU 0 alone is 40 refills, 15% of the total, and 6 above its floor.
 
 ## Thresholds: changed one at a time, over five seeds
 
-`--sweep` reruns the whole solver with one threshold changed and everything else at its default, for seeds 471 (the default) and 1 to 4. Means over the five seeds; "seed 471" is that one run. All 35 runs finished. "Found too low" is refilled pallets a picker had found too low to pick from before they were back; "idle" is from `fleet.measure`.
+`--sweep` reruns the whole solver with one threshold changed and everything else at its default, for seeds 471 (the default) and 1 to 4. Means over the five seeds; "seed 471" is that one run. All 35 runs finished. "Found too low" is refilled pallets a picker had found too low to pick from before they were back; "idle" is from `fleet.analysis.lanes.measure`.
 
 | change | score (mean) | seed 471 | trips | refills | pallet-loads thrown back | found too low | idle per order |
 |---|---|---|---|---|---|---|---|

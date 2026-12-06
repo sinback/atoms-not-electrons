@@ -69,12 +69,12 @@ Per order, the pickers now spend 64.5 timesteps picking, 59.0 moving along the l
 
 ## Swaps
 
-`Tuning.swaps` (off by default) lets robots trade cells head-on, which the referee accepts and the written rules arguably forbid. [`SUBMISSIONS.md`](../SUBMISSIONS.md) records every uploaded file and how many head-on swaps it contained; `fleet.measure` does the counting.
+`Tuning.swaps` (off by default) lets robots trade cells head-on, which the referee accepts and the written rules arguably forbid. [`SUBMISSIONS.md`](../SUBMISSIONS.md) records every uploaded file and how many head-on swaps it contained; `fleet.analysis.passes` does the counting.
 
 ## Measuring a solution
 
 ```bash
-PYTHONPATH=src python3 -m fleet.measure solutions/lanes-2222_35985.txt
+PYTHONPATH=src python3 -m fleet.analysis.lanes.measure solutions/lanes-2222_35985.txt
 ```
 
 prints, per order and per lane, how many timesteps the pickers spend picking, crossing the lane, switching between the lane's two rows, in the corridors, backtracking and idle. It reads only the solution file. Use it to check whether a change did what it was meant to.
@@ -83,7 +83,7 @@ prints, per order and per lane, how many timesteps the pickers spend picking, cr
 
 Work moved on to a different layout, so these stay open.
 
-- **Pickers walk about 88 moves per order,** against 65 picks (measured with `fleet.measure`): 52 crossing the lane, 14 switching between its two rows, 15 in the corridors and 7 backtracking. Walking is the largest cost.
+- **Pickers walk about 88 moves per order,** against 65 picks (measured with `fleet.analysis.lanes.measure`): 52 crossing the lane, 14 switching between its two rows, 15 in the corridors and 7 backtracking. Walking is the largest cost.
 - **Rows 0 and the wall pallets still travel one per trip:** the corridors beside lane 1 are too narrow for a robot with a pallet on each side.
 - **The solver is specific to the Big Order's pallet counts** (45 / 50 / 5). It asserts if a row can't hold its SKUs.
 
@@ -96,7 +96,7 @@ Robots only ever wait for each other in two ways, and both were found by the run
 
 ## The row lean, and a deadlock it can trigger
 
-Every row used to put its busiest SKUs in the middle, so mid-lane both rows held SKUs most orders need and pickers zigzagged between them: 23.3 row switches per order, score 52,986. `column_order` in `lanes.py` now centres the three-pallet rows' busiest SKUs 1.5 columns from the left end and the two-pallet rows' 1.5 from the right. Measured with `fleet.measure`, all scores confirmed by the referee:
+Every row used to put its busiest SKUs in the middle, so mid-lane both rows held SKUs most orders need and pickers zigzagged between them: 23.3 row switches per order, score 52,986. `column_order` in `lanes.py` now centres the three-pallet rows' busiest SKUs 1.5 columns from the left end and the two-pallet rows' 1.5 from the right. Measured with `fleet.analysis.lanes.measure`, all scores confirmed by the referee:
 
 | Busiest SKUs centred at (three-pallet rows / two-pallet rows) | Score | Row switches per order | Backtracking | Idle |
 |---|---|---|---|---|
@@ -112,7 +112,7 @@ Every row used to put its busiest SKUs in the middle, so mid-lane both rows held
 | 3.5 / 55.5, and fully to the ends | deadlock at timestep ~9,800 | | | |
 | fully to the ends, but the 4 busiest kept central | 49,314 | 17.2 | 12.0 | 24.7 |
 
-Row switches stop falling at about 14; the rest of the gain is less waiting, which `fleet.measure` counts as idle but can't explain by itself.
+Row switches stop falling at about 14; the rest of the gain is less waiting, which `fleet.analysis.lanes.measure` counts as idle but can't explain by itself.
 
 **The deadlock is in the planning, not the layout.** With the busiest SKUs in the very end columns, the runner came to refill a starved pallet at (4, 6) and stood at (3, 7), while lane 3's picker stood at (4, 7) wanting (3, 7) for the pallet at (3, 6). Each was parked on the cell the other needed, and the other three pickers were waiting on starved pallets the runner never reached. The current layout stays 1.5 columns in and completes, but it is one column from that cliff: a change to the runner or to how orders are handed out could tip it over, and `python3 -m pytest tests/test_fleet.py`, which runs the whole solver and pins the score, is the check.
 

@@ -65,7 +65,7 @@ Every number here was measured; the place to verify it is given.
   work. SKU 0 is in 995 orders. STORYTELLING, "Reading the instructions again".
 - **Per order, a picker spends about 155 timesteps**: picking 65.6, along the lane 56.2
   (3.2 of it backtracking), switching rows 14.3, corridor 14.7, idle 2.9. Measured at
-  36,533 with `python3 -m fleet.measure <solution file>`. Picking is fixed by the
+  36,533 with `python3 -m fleet.analysis.lanes.measure <solution file>`. Picking is fixed by the
   worklist. The lane crossing is near a hard limit for fixed shelves.
 - **The seed alone moves the score by about ±250** (range roughly 36,300 to 37,500 over
   the seeds we tried). The seed changes nothing but which order goes where. That spread is
@@ -110,12 +110,12 @@ letting a robot hold more than one order at a time.
 
 ## Instruments that exist
 
-- `fleet.measure`: per-order time by kind, from a solution file.
-- `fleet/analysis/seeds.py`, `waiting.py`, `refill_audit.py`: the three studies, re-runnable.
+- `fleet.analysis.lanes.measure`: per-order time by kind, from a solution file.
+- `fleet/analysis/lanes/seeds.py`, `waiting.py`, `refill_audit.py`: the three studies, re-runnable.
   The solver keeps `fulfil_log`, `skip_log` and `refill_log` for them.
-- `fleet/analysis/paired.py`: runs a baseline tuning and any number of variants on the
+- `fleet/analysis/lanes/paired.py`: runs a baseline tuning and any number of variants on the
   same seeds and prints each difference with its standard error.
-  `PYTHONPATH=src python3 -m fleet.analysis.paired '{}' '{"wait_for_cell": 0}' --seeds 16`.
+  `PYTHONPATH=src python3 -m fleet.analysis.lanes.paired '{}' '{"wait_for_cell": 0}' --seeds 16`.
   **Never judge a change on one run.** Sixteen seeds resolve about 100 timesteps; 48
   resolve about 40. A new idea goes in as a `Tuning` field, off by default, so it can be
   compared this way.
@@ -130,7 +130,7 @@ letting a robot hold more than one order at a time.
 - Bound it before building it. Report results that lose as plainly as ones that win.
 - Say whether a fact came from a run in the session or from memory.
 - Update `STORYTELLING.md` after each result, and `SUBMISSIONS.md` before handing over
-  any file (with its head-on swap count, from `fleet.measure.passes`).
+  any file (with its head-on swap count, from `fleet.analysis.passes`).
 - Upload policy: a new strategy is worth an upload if it improves the score at all; the
   same strategy tuned further needs a large improvement.
 - Commit and push as you go; the container is temporary.
@@ -157,7 +157,7 @@ at the top of this list.
 - (sinback: add yours here)
 - **The lanes are not equal, and the auction doesn't know it.** Orders are fulfilled on the
   top row, so a picker in a lower lane walks further to hand each order in. Measured on
-  the 36,096 file with `fleet.measure`, corridor timesteps per order are 6.7, 11.8, 17.6
+  the 36,096 file with `fleet.analysis.lanes.measure`, corridor timesteps per order are 6.7, 11.8, 17.6
   and 23.6 for lanes 1 to 4, and the whole order takes 145.5, 151.7, 161.9 and 161.0. The
   pickers did 235, 226, 211 and 212 orders. So an order costs about 16 timesteps more in
   lane 4 than in lane 1, and that cost is the same whatever the order holds, while the

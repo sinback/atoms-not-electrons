@@ -13,7 +13,7 @@ The other two gaps (two dragged pallets landing in one cell; a robot and another
 ## How the counts are made
 
 ```bash
-PYTHONPATH=src python3 -m fleet.measure SOLUTION_FILE
+PYTHONPATH=src python3 -m fleet.analysis.passes SOLUTION_FILE
 ```
 
 reads the solution file alone and prints two numbers:
@@ -35,19 +35,19 @@ reads the solution file alone and prints two numbers:
 
 ### Notes on submission 5
 
-- **It is the first submission that uses head-on swaps.** In a lane one cell wide, two robots can only get past each other by trading places. `fleet.measure` counts 165 of them in the file; the referee accepted it at 38,545, and our own simulator accepts it only in its `--allow-swaps` mode.
+- **It is the first submission that uses head-on swaps.** In a lane one cell wide, two robots can only get past each other by trading places. `fleet.analysis.passes` counts 165 of them in the file; the referee accepted it at 38,545, and our own simulator accepts it only in its `--allow-swaps` mode.
 - **It was not our best score at the time.** We held a 37,106 solution with wide lanes and no swaps (see below). sinback chose to upload this one because it is a genuinely different strategy, it improved on the leaderboard entry, and anyone replaying the submissions can see the change of approach. Uploaded 2026-12-01.
 - After it, the best score visible to us on the board was 37,175, at #22.
 
 ### Notes on submission 6
 
-- **No head-on swaps.** It returns to two-cell lanes, where no two robots need to trade places. `fleet.measure` counts 188 follows and 0 swaps.
+- **No head-on swaps.** It returns to two-cell lanes, where no two robots need to trade places. `fleet.analysis.passes` counts 188 follows and 0 swaps.
 - **What is new since the last wide-lane file:** setup is planned differently. Pallets that ride together on one haul are chosen by where their slots are, a side pallet is delivered by stepping into the empty slot beside its own, far rows are filled first, and the order of hauls was searched on setup length alone. Setup ends at timestep 1,794 instead of 2,218. See STORYTELLING, "Setup as its own problem".
 - Uploaded 2026-12-02. After it, sinback was #20; the scores visible above were 35,600 at #19 and 35,055 at #18. sinback noted that the board had moved since submission 5: other applicants are improving at about the same rate.
 
 ### Notes on submission 7
 
-- **No head-on swaps.** Traffic in a ring is one-way, so no two robots need to trade places. `fleet.measure` counts 144 follows and 0 swaps, and both of our referee engines accept the file.
+- **No head-on swaps.** Traffic in a ring is one-way, so no two robots need to trade places. `fleet.analysis.passes` counts 144 follows and 0 swaps, and both of our referee engines accept the file.
 - **It is the third strategy uploaded,** after the lanes and the one-cell lanes. STORYTELLING, from "A comb instead of lanes" to "The number we stop at for now", says how it was reached; `fleet/analysis/ring_seeds.py` gives the solver's spread without the seed choice or the search (mean 33,803 over 64 seeds, standard deviation 148).
 - **Two things we mean to tell Tutor Intelligence about it.** One slot in each ring can never be refilled; the Big Order doesn't need it and a longer order list would (STORYTELLING, "Known gap"). And the referee can lose track of a dragged pallet, which we had to plan round (`docs/notes/referee-loses-a-pallet.md`).
 - Uploaded 2026-12-02, the third day of work (30 November, 1 and 2 December). After it, sinback was #15, and doesn't plan to keep checking how the board moves.
@@ -81,6 +81,6 @@ Before that rule, the bar was simply a better score (submissions 1 to 4), and fo
 
 ## Rules for keeping this file
 
-- Add a row **before** telling sinback a file is ready to upload, with the head-on swap count from `fleet.measure`.
+- Add a row **before** telling sinback a file is ready to upload, with the head-on swap count from `fleet.analysis.passes`.
 - A file with one or more head-on swaps must say so in the message that hands it over, not only here.
 - Never use the other two gaps.

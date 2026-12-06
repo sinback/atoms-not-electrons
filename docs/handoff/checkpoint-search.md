@@ -110,7 +110,7 @@ Both caught real bugs on the first day:
 
 ## One more instrument worth copying
 
-`fleet/analysis/paired.py` compares settings on the same seeds and prints each difference
+`fleet/analysis/lanes/paired.py` compares settings on the same seeds and prints each difference
 with its standard error. One run proves nothing: in the lanes solver the seed alone moves
 the score by about 250 either way. And a finding from PR 36 that applies to any new design:
 a setting tuned for the old behaviour can make a new idea look worse than it is, so retune
