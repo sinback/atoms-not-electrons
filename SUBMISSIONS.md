@@ -25,7 +25,7 @@ reads the solution file alone and prints two numbers:
 
 | # | Score | Rank reported after upload | What it was | Reproduce from | Head-on swaps |
 |---|---|---|---|---|---|
-| 1 | 172,541 | 86 | One robot, "supermarket" shelf at the top (`naive/`) | `feat/naive-solutions` | 0 (one robot moves at a time) |
+| 1 | 172,541 | 86 | One robot, "supermarket" shelf at the top (`naive/`) | `main`: `PYTHONPATH=src python3 -m naive supermarket` (`tests/test_naive_smoke.py` checks it reproduces the uploaded file byte for byte) | 0 (one robot moves at a time) |
 | 2 | 52,986 | 41 | Five robots, four lanes, one-pallet refill runner | commit `760c728` | 0 (the planner couldn't produce them) |
 | 3 | 45,691 | 32 | Plus the three-pallet runner and the order auction | commit `91f04bf` | 0 (same) |
 | 4 | 40,797 | 28 | Plus the row lean, cached fields and the first tuning search | commit `097ce9b` | 0 (same) |
