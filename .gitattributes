@@ -1,0 +1,4 @@
+# Generated files: GitHub collapses their diffs in pull requests, so reviewers don't scroll
+# through 44 pictures. CI regenerates them and fails if they differ (see ci.yml), which is
+# what makes "nobody reads these" safe. The tiers are listed in .github/review-map.toml.
+docs/rules/** linguist-generated=true
