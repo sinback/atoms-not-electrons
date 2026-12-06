@@ -52,7 +52,7 @@ Pinned by tests against the official referee (`vendor/ti-testbench/README.md`):
   robot effectively works on one order at a time.
 - Actions apply in a fixed order: undock → pick → dock → move → fulfill, then refill.
 - Trains of robots are allowed. Our own simulator will reject head-on swaps and the other validator
-  gaps listed there.
+  gaps listed there. <!-- TODO: a later PR turns off the no-swaps rule; when it lands, update this wording. -->
 
 ## The design
 

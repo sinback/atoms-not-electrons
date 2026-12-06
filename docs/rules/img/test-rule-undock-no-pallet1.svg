@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="248" height="208" viewBox="0 0 248 208" role="img">
+<title>UNDOCK_NO_PALLET: rejected: UNDOCK_NO_PALLET at timestep 0 (testbench error U): no pallet at (111, 19) to undock</title>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<rect x="14" y="14" width="220" height="180" fill="#fbfaf8" stroke="#c8371e" stroke-width="2"/>
+<text x="22" y="30" fill="#c8371e" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-weight="700" font-size="13">timestep 0</text>
+<text x="22" y="46" fill="#5d5750" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">R0 undock 111 19</text>
+<line x1="14" y1="56" x2="234" y2="56" stroke="#cfcac2"/>
+<rect x="38" y="74" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="76" y="74" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="114" y="74" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="152" y="74" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="190" y="74" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="38" y="112" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="76" y="112" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="114" y="112" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="152" y="112" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="190" y="112" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="38" y="150" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="76" y="150" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="114" y="150" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="152" y="150" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="190" y="150" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<text x="57" y="69" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">8</text>
+<text x="95" y="69" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">9</text>
+<text x="133" y="69" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">10</text>
+<text x="171" y="69" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">11</text>
+<text x="209" y="69" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">12</text>
+<text x="34" y="97" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">19</text>
+<text x="34" y="135" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">20</text>
+<text x="34" y="173" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">21</text>
+<circle cx="133" cy="131" r="13" fill="#141210"/>
+<text x="133" y="135" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-weight="700" font-size="11" fill="#ffffff">R0</text>
+<text x="133" y="115" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="600" font-size="10" fill="#c8371e" stroke="#fbfaf8" stroke-width="3" paint-order="stroke">undock (111, 19)</text>
+</svg>

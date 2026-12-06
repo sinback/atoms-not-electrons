@@ -305,6 +305,52 @@ test("GAP: a robot and another robot's docked pallet may land in the same cell",
   assert.deepEqual(result.final.pallets[0].position, { x: 12, y: 10 });
 });
 
+// Is a shared landing (gaps 2 and 3) harmless? The referee does check entering a cell, but only
+// against what stands there at the start of the timestep (E, G, H, Z), and compares destinations
+// only between two robots (Y). These tests pin what an overlap leads to afterwards.
+
+test("GAP consequence: two pallets in one cell corrupt the referee's pallet lookup", () => {
+  // Pallets of SKU 0 and SKU 1 land together on (12,10), as in the gap-2 test above. The referee
+  // finds pallets by cell in a map with one entry per cell, so the later one hides the earlier one.
+  const wl = "3\n10 10\n13 11\n12 9\n2\n100\n100\n2\n11 10 0\n13 10 1\n1\n0\n";
+  const land = "0 0 dock 11 10\n0 1 dock 13 10\n1 0 move 11 10\n1 1 move 12 11\n";
+  // A pick at the shared cell reaches only the SKU 1 pallet.
+  const picked = check(wl, land + "2 2 pick 12 10");
+  assert.equal(picked.error, null);
+  assert.deepEqual(picked.final.robots[2].storage, [[1, 1]]);
+  // Robot 0 can't undock its own pallet: the lookup returns robot 1's.
+  assert.match(check(wl, land + "2 0 undock 12 10").error, /error V/);
+  // Once robot 1 drags its pallet away, the SKU 0 pallet is gone from the lookup altogether:
+  // it can't be picked or undocked, and a robot can walk onto it.
+  const leave = land + "2 1 move 12 12\n";
+  assert.match(check(wl, leave + "3 2 pick 12 10").error, /error K/);
+  assert.match(check(wl, leave + "3 0 undock 12 10").error, /error U/);
+  const walked = check(wl, leave + "3 2 move 12 10");
+  assert.equal(walked.error, null);
+  assert.deepEqual(walked.final.robots[2].position, { x: 12, y: 10 });
+  assert.deepEqual(walked.final.pallets[0].position, { x: 12, y: 10 });
+});
+
+test("GAP consequence: a pallet landing under a robot can be left there", () => {
+  // Robots and pallets are looked up separately, so nothing is corrupted, but the overlap can
+  // outlast the timestep: robot 0 undocks the pallet right under robot 1.
+  const wl = "2\n10 10\n12 11\n1\n100\n1\n11 10 0\n1\n0\n";
+  const result = check(wl, "0 0 dock 11 10\n1 0 move 11 10\n1 1 move 12 10\n2 0 undock 12 10");
+  assert.equal(result.error, null);
+  assert.deepEqual(result.final.robots[1].position, { x: 12, y: 10 });
+  assert.deepEqual(result.final.pallets[0].position, { x: 12, y: 10 });
+  assert.equal(result.final.pallets[0].docked, null);
+});
+
+test("GAP: undock accepts an off-grid target that shares a lookup key with a docked pallet", () => {
+  // Cells are looked up by 100*y + x, and undock targets aren't bounds-checked:
+  // (111, 19) gives 100*19 + 111 = 2011, the key of the docked pallet's cell (11, 20).
+  const wl = "1\n10 20\n1\n100\n1\n11 20 0\n1\n0\n";
+  const result = check(wl, "0 0 dock 11 20\n1 0 undock 111 19");
+  assert.equal(result.error, null);
+  assert.equal(result.final.pallets[0].docked, null);
+});
+
 test("moving into a stationary robot is rejected (error Z)", () => {
   const result = check(WL_TWO_ROBOTS, "0 0 move 11 20");
   assert.match(result.error, /error Z/);

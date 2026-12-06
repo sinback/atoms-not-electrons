@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="286" height="224" viewBox="0 0 286 224" role="img">
+<title>test_violations_render_with_the_testbench_code_or_as_strict (run 2 of 2): rejected: SWAP at timestep 0 (strict rule): robot 0 and robot 1 would pass through each other</title>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<rect x="14" y="14" width="258" height="196" fill="#fbfaf8" stroke="#c8371e" stroke-width="2"/>
+<text x="22" y="30" fill="#c8371e" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-weight="700" font-size="13">timestep 0</text>
+<text x="22" y="46" fill="#5d5750" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">R0 move 11 20</text>
+<text x="22" y="62" fill="#5d5750" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">R1 move 10 20</text>
+<line x1="14" y1="72" x2="272" y2="72" stroke="#cfcac2"/>
+<rect x="38" y="90" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="76" y="90" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="114" y="90" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="152" y="90" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="190" y="90" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="228" y="90" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="38" y="128" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="76" y="128" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="114" y="128" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="152" y="128" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="190" y="128" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="228" y="128" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="38" y="166" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="76" y="166" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="114" y="166" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="152" y="166" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="190" y="166" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<rect x="228" y="166" width="38" height="38" fill="#fbfaf8" stroke="#dcd7cf"/>
+<text x="57" y="85" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">8</text>
+<text x="95" y="85" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">9</text>
+<text x="133" y="85" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">10</text>
+<text x="171" y="85" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">11</text>
+<text x="209" y="85" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">12</text>
+<text x="247" y="85" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">13</text>
+<text x="34" y="113" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">19</text>
+<text x="34" y="151" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">20</text>
+<text x="34" y="189" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#5d5750">21</text>
+<circle cx="133" cy="147" r="13" fill="#141210"/>
+<text x="133" y="151" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-weight="700" font-size="11" fill="#ffffff">R0</text>
+<circle cx="171" cy="147" r="13" fill="#141210"/>
+<text x="171" y="151" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-weight="700" font-size="11" fill="#ffffff">R1</text>
+<line x1="147" y1="151" x2="158" y2="151" stroke="#c8371e" stroke-width="2.2"/><polygon points="164,151 156,155.5 156,146.5" fill="#c8371e"/>
+<line x1="157" y1="143" x2="146" y2="143" stroke="#141210" stroke-width="2.2"/><polygon points="140,143 148,138.5 148,147.5" fill="#141210"/>
+</svg>

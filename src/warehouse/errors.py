@@ -1,6 +1,7 @@
-"""Worklist errors that point at the exact line and token at fault.
+"""Errors that point at the exact line and token at fault, in worklists and solution files.
 
-Two families, matching the parser's two phases:
+Every error derives from LocatedError. Worklist errors come in two families,
+matching the parser's two phases:
 
 - WorklistSyntaxError: the text doesn't follow the file format (a missing line,
   a blank line inside the worklist, a non-integer, the wrong number of fields,
@@ -8,6 +9,10 @@ Two families, matching the parser's two phases:
 - WorklistValidationError: the text is well-formed, but the warehouse it
   describes breaks the rules (no robots, off-grid positions, collisions,
   undefined SKUs, ...).
+
+Solution-file errors (SolutionError) cover the submission format. Each mirrors one of the
+referee's SB1-SB7 checks; vendor/ti-testbench/README.md, "The referee's error codes", lists
+them with our matching class.
 
 Every error renders like a compiler diagnostic:
 
@@ -20,10 +25,13 @@ Every error renders like a compiler diagnostic:
 from __future__ import annotations
 
 
-class WorklistError(Exception):
-    """Base class. `code` is a stable kebab-case id, handy for tests and grepping."""
+class LocatedError(Exception):
+    """An error at a line and column of some input file, rendered like a compiler diagnostic.
 
-    code = "worklist-error"
+    `code` is a stable kebab-case id, handy for tests and grepping.
+    """
+
+    code = "located-error"
 
     def __init__(
         self,
@@ -60,6 +68,12 @@ class WorklistError(Exception):
         if self.note:
             out.append(f"note: {self.note}")
         return "\n".join(out)
+
+
+class WorklistError(LocatedError):
+    """Base class for problems in a worklist file."""
+
+    code = "worklist-error"
 
 
 # --- syntax ----------------------------------------------------------------------------------
@@ -128,3 +142,49 @@ class UnknownSku(WorklistValidationError):
 
 class NoPalletForSku(WorklistValidationError):
     code = "no-pallet-for-sku"
+
+
+# --- solution files --------------------------------------------------------------------------
+# Mirrors the referee's SB1-SB7 checks, but strictly: no lenient integer parsing.
+
+
+class SolutionError(LocatedError):
+    """Base class for problems in a solution file (the `<timestep> <robot> <action> <x> <y>` format)."""
+
+    code = "solution-error"
+
+
+class ActionFormat(SolutionError):
+    """A line without exactly five fields (referee SB1)."""
+
+    code = "action-format"
+
+
+class ActionNotInteger(SolutionError):
+    """A timestep, robot ID or coordinate that isn't an integer (referee SB2, SB4, SB7)."""
+
+    code = "action-not-integer"
+
+
+class TimestepsOutOfOrder(SolutionError):
+    """A timestep smaller than the one before it (referee SB3)."""
+
+    code = "timesteps-out-of-order"
+
+
+class UnknownRobot(SolutionError):
+    """A robot ID the worklist doesn't define (referee SB4)."""
+
+    code = "unknown-robot"
+
+
+class DuplicateRobotAction(SolutionError):
+    """Two actions for one robot in one timestep (referee SB5)."""
+
+    code = "duplicate-robot-action"
+
+
+class UnknownActionKind(SolutionError):
+    """An action other than move, pick, dock, undock or fulfill (referee SB6)."""
+
+    code = "unknown-action-kind"
