@@ -1,11 +1,121 @@
-# Fleet: four checkout lanes and a refill runner
+# Fleet: the five-robot solvers
 
-The first solution that uses all five robots. **Score: 35,985 timesteps**, accepted by the vendored referee and by the strict simulator (the single-robot supermarket in `naive/` scores 172,541).
+Two solvers that use all five robots. They share the collision-free move planner, the checkpoint search and the measuring tools, and differ in where the pallets stand and how robots move between them.
+
+| Solver | Layout | Best score | Where |
+|---|---|---|---|
+| Lanes (`fleet/lanes.py`) | Five rows of pallets with four checkout lanes between them, and a fifth robot that refills | 35,985 | [Lanes](#lanes-fleetlanespy) |
+| Rings (`fleet/rings.py`) | Two rings of pallets that every robot walks the same way round | **33,190** (submission 7) | [Rings](#rings-fleetringspy) |
+
+For comparison, the single-robot supermarket in `naive/` scores 172,541. Every score here is accepted by the vendored referee and by our strict simulator:
+
+```bash
+node vendor/ti-testbench/cli.mjs SOLUTION_FILE
+PYTHONPATH=src python3 -m warehouse simulate SOLUTION_FILE   # our stricter simulator
+```
+
+# Shared by both solvers
+
+## No collisions by construction (`fleet/bookings.py`)
+
+A robot books every cell it (and any pallet it drags) will occupy, for every timestep of its next few moves. Robots planning later route around the bookings. Once made, a booking is never revised: first to book wins. Both solvers drive their robots through `bookings.Fleet`.
+
+**Never revising is a design rule, not a missing feature.** Re-planning does happen, one level up, in the solving process rather than in `Fleet` or in any one `Solver` call. The [checkpoint search](#checkpoint-search-improving-a-run-from-the-middle-fleetcheckpointpy) goes back to a saved moment, makes one decision differently, and lets the solver plan the rest of the run again. That depends on what the bookings guarantee:
+
+- **A run is a deterministic function of its seed and its nudges.** The same inputs give the same bookings in the same order, so a list of (timestep, nudge) pairs replays a searched run byte for byte.
+- **What is committed never changes.** That is why a snapshot can share old actions and drop old bookings instead of copying them (see `Fleet`), which keeps checkpoints cheap.
+
+So a change that made `bookings.py` revise its own bookings, for example moving a committed robot aside for a later one, would not be an improvement. It would break both guarantees. Better plans come from the search choosing different decisions, not from the bookings undoing them.
+
+## Counting follows and head-on swaps (`fleet/analysis/passes.py`)
+
+```bash
+PYTHONPATH=src python3 -m fleet.analysis.passes SOLUTION_FILE
+```
+
+reads only the solution file and prints how many times a robot follows into a cell another has just left, and how many head-on swaps there are. It works for any solver. For where the lanes pickers' timesteps go, see [Measuring a lanes run](#measuring-a-lanes-run).
+
+Head-on swaps are robots trading cells, which the referee accepts and the written rules arguably forbid. Only one upload used them: submission 5, a lanes variant with one-cell lanes. Every other upload, lanes or rings, has none, and neither does the 35,985 lanes run. [`SUBMISSIONS.md`](../SUBMISSIONS.md) records every uploaded file and how many it contained.
+
+## Analysis tools (`fleet/analysis/`)
+
+Each tool's docstring says what question it answers and how to run it.
+
+- `passes.py` (above) and `refill_time.py`, how much robot time goes on refilling and where in a refill trip: both read only the solution file and the worklist, so they work on either solver's output.
+- `lanes/`: tools that run or read the lanes solver (`measure`, `paired`, `seeds`, `waiting`, `refill_audit`, `setup_friction_map`).
+- `rings/`: tools for the ring solver (`paired`).
+
+Both `paired` tools compare settings on the same seeds and report each difference with its standard error.
+
+## Checkpoint search: improving a run from the middle (`fleet/checkpoint.py`)
+
+`fleet/checkpoint.py` improves a finished run without starting again from timestep 0. It
+saves the solver's whole state every 500 timesteps, then repeatedly goes back to one of
+those checkpoints, makes one decision differently (a "nudge"), re-runs only the rest, and
+keeps the new ending if it finishes sooner. The result is a list of (timestep, nudge)
+pairs that reproduces the run exactly.
+
+```bash
+PYTHONPATH=src python3 -m fleet.improve --minutes 20 --rounds 2
+```
+
+### Using it with a different solver
+
+Recommendations on designing a solver for it, choosing nudges, how long to run it and how to
+check a result are in [`docs/handoff/checkpoint-search.md`](../docs/handoff/checkpoint-search.md).
+
+The search knows nothing about lanes, shelves or this layout. A new solver can use it by
+providing eight things (the `Checkpointable` contract in `fleet/checkpoint.py`):
+
+| | What it must do |
+|---|---|
+| `now` | The timestep the run has reached |
+| `advance(until, give_up_at)` | Run on until `now` reaches `until`, or to the end. Return False if stuck or past `give_up_at` |
+| `finished()`, `score()` | Whether the run is complete, and its score (lower is better) |
+| `snapshot()`, `restore(snapshot)` | Save the whole state; go back to it. One snapshot must survive many restores |
+| `nudge(rng)` | Pick one decision to make differently from now on, apply it, return it |
+| `solution_text()` | The solution file's contents |
+
+and a module-level function that builds a fresh solver from a list of nudges, applying each
+at its timestep (`fleet/improve.py` for the lanes, `fleet/improve_rings.py` for the rings; about twenty lines each).
+`tests/test_checkpoint.py` shows the whole contract on a toy solver in forty lines.
+
+Three things that matter, learned while building it:
+
+- **The solver must be deterministic**, and stopping at `until` must not change what happens
+  next. Keep the clock on the solver object, not in a local variable of the main loop.
+- **A snapshot must not share anything that changes later.** Our first version saved only
+  the length of the action list and cut it back on restore. That is wrong as soon as a
+  failed attempt has overwritten the tail. `Fleet.snapshot` now freezes the actions so far
+  into chunks that snapshots share. If the new solver keeps `fleet/bookings.py`, it gets
+  `Fleet.snapshot` and `Fleet.restore` as they are.
+- **Check a searched result two ways**: replay its nudge list from scratch and compare the
+  solution text byte for byte, and give the file to the referee. The bug above passed
+  neither.
+
+Nudges are each solver's own business: see [the lanes nudges](#lanes-checkpoint-search) and [the ring nudges](#rings-checkpoint-search).
+
+## Solver state
+
+Each `Solver` keeps its state in small dataclasses grouped by what they are for (the layout, the pallets, the orders, setup, the robots, steering, statistics); its class docstring lists them. `snapshot()` copies all of them except the fixed inputs.
+
+## Code quality: deliberately lighter here
+
+Like `naive/`, `fleet/` is outside `src/` and so outside the coverage and dead-code gates. It is linted and formatted. Solution files aren't committed. The tests:
+
+- `tests/test_fleet.py` has the real referee check the lanes setup phase (all five robots moving at once), then runs the whole lanes solver and pins its score (about twenty seconds).
+- `tests/test_rings.py` has the referee check the ring setup from the real start, short runs with refills, and the referee quirk the bookings guard against; and that a run stopped and carried on is the same run.
+- `tests/test_checkpoint.py` shows the checkpoint contract on a toy solver.
+
+# Lanes (`fleet/lanes.py`)
+
+The first solution that used all five robots. **Score: 35,985 timesteps.**
 
 ```bash
 PYTHONPATH=src python3 -m fleet                         # under 20 seconds; writes solutions/lanes-2222_35985.txt
-node vendor/ti-testbench/cli.mjs solutions/lanes-2222_35985.txt
-PYTHONPATH=src python3 -m warehouse simulate solutions/lanes-2222_35985.txt   # our stricter simulator
+PYTHONPATH=src python3 -m fleet.search                  # search the tuning
+PYTHONPATH=src python3 -m fleet.setup_search            # search the setup alone
+PYTHONPATH=src python3 -m fleet.improve --minutes 20 --rounds 2   # checkpoint search
 ```
 
 ## The ideas, one sentence each
@@ -18,7 +128,6 @@ PYTHONPATH=src python3 -m warehouse simulate solutions/lanes-2222_35985.txt   # 
 - **The fifth robot is the runner: it refills, up to three pallets per trip.** Lanes are two cells wide, so it can pull a nearly empty pallet down out of its row into the lane and pass the lane's picker. It re-grips the pallet onto its west or east side, collects up to two more from the same row, and takes them all to the bottom row. The most urgent pallet is collected last and put back first, so it is away the shortest.
 - **The runner is a part-timer.** Refilling turned out to be a relatively low-importance (though, in the lanes solution, high-intensity) requirement: on a doctored worklist where nothing ever runs out, the score is only 3% lower. So whenever nothing needs refilling, the runner takes an order itself, picking alongside that lane's picker, and breaks off mid-order if a picker is waiting on an empty pallet (`Solver._float`).
 - **Setup uses re-gripping.** Each pallet is pulled out of its rack sideways, re-gripped from below (`docs/design/docking-geometry.md`) and pushed up into its slot, so slots can be filled in any order by all five robots at once.
-- **No collisions by construction.** A robot books every cell it (and any pallet it drags) will occupy, for every timestep of its next few moves. Robots planning later route around the bookings. Nothing is re-planned. See `bookings.py`.
 
 The layout is drawn at the top of `lanes.py`.
 
@@ -67,21 +176,21 @@ The test reads the new `setup` value from the file, so nothing else needs changi
 
 Per order, the pickers now spend 64.5 timesteps picking, 59.0 moving along the lane (6.9 of it backtracking), 13.9 switching rows, 14.7 in the corridors and 3.8 idle: 156.9 in all.
 
-## Swaps
-
-`Tuning.swaps` (off by default) lets robots trade cells head-on, which the referee accepts and the written rules arguably forbid. [`SUBMISSIONS.md`](../SUBMISSIONS.md) records every uploaded file and how many head-on swaps it contained; `fleet.analysis.passes` does the counting.
-
-## Measuring a solution
+## Measuring a lanes run
 
 ```bash
 PYTHONPATH=src python3 -m fleet.analysis.lanes.measure solutions/lanes-2222_35985.txt
 ```
 
-prints, per order and per lane, how many timesteps the pickers spend picking, crossing the lane, switching between the lane's two rows, in the corridors, backtracking and idle. It reads only the solution file. Use it to check whether a change did what it was meant to.
+prints, per order and per lane, how many timesteps the four pickers (robots 0-3; robot 4 is the runner) spend picking, crossing the lane, switching between the lane's two rows, in the corridors, backtracking and idle. Use it to check whether a change did what it was meant to.
+
+## Swaps
+
+`Tuning.swaps` (off by default) lets the lanes robots trade cells head-on. The ring solver has no such setting.
 
 ## Known limitations
 
-Work moved on to a different layout, so these stay open.
+Work moved on to the rings ([below](#rings-fleetringspy)), so these stay open.
 
 - **Pickers walk about 88 moves per order,** against 65 picks (measured with `fleet.analysis.lanes.measure`): 52 crossing the lane, 14 switching between its two rows, 15 in the corridors and 7 backtracking. Walking is the largest cost.
 - **Rows 0 and the wall pallets still travel one per trip:** the corridors beside lane 1 are too narrow for a robot with a pallet on each side.
@@ -116,57 +225,42 @@ Row switches stop falling at about 14; the rest of the gain is less waiting, whi
 
 **The deadlock is in the planning, not the layout.** With the busiest SKUs in the very end columns, the runner came to refill a starved pallet at (4, 6) and stood at (3, 7), while lane 3's picker stood at (4, 7) wanting (3, 7) for the pallet at (3, 6). Each was parked on the cell the other needed, and the other three pickers were waiting on starved pallets the runner never reached. The current layout stays 1.5 columns in and completes, but it is one column from that cliff: a change to the runner or to how orders are handed out could tip it over, and `python3 -m pytest tests/test_fleet.py`, which runs the whole solver and pins the score, is the check.
 
-## Code quality: deliberately lighter here
+## Lanes checkpoint search
 
-Like `naive/`, this is outside `src/` and so outside the coverage and dead-code gates. It is linted and formatted. `tests/test_fleet.py` has the real referee check the setup phase on every run (all five robots moving at once), and then run the whole solver and check the score (about twenty seconds). Solution files aren't committed.
+The lanes nudges (see `Solver.apply`): a robot waits a few timesteps, the next order handed out is the second or third cheapest, refills count as due sooner or later for a while, and the sidestep choices are reseeded. `fleet/improve.py` builds a solver from a list of nudges.
 
-## Checkpoint search: improving a run from the middle
+# Rings (`fleet/rings.py`)
 
-`fleet/checkpoint.py` improves a finished run without starting again from timestep 0. It
-saves the solver's whole state every 500 timesteps, then repeatedly goes back to one of
-those checkpoints, makes one decision differently (a "nudge"), re-runs only the rest, and
-keeps the new ending if it finishes sooner. The result is a list of (timestep, nudge)
-pairs that reproduces the run exactly.
+A different layout, built after the lanes: two rings of pallets side by side, which every robot walks the same way round, one lap per order. **Submission 7 scored 33,190** with it. Its module docstring says how it works; `STORYTELLING.md`, milestone 7 onwards, says how it got there. The solver was first built for one ring; that version, and the experiments around it, stay on the `feat/rings` branch.
 
 ```bash
-PYTHONPATH=src python3 -m fleet.improve --minutes 20 --rounds 2
+PYTHONPATH=src python3 -m fleet.rings [--seed N]                                        # a whole run from the real Big Order
+PYTHONPATH=src python3 -m fleet.analysis.rings.paired --real --seeds 24 '{}'              # mean, spread and best seed
+PYTHONPATH=src python3 -m fleet.improve_rings --seed N --minutes 10 --rounds 2          # checkpoint search
+PYTHONPATH=src python3 -m fleet.improve_rings --setup-only --minutes 3 --rounds 2       # the same, setup alone
 ```
 
-### Using it with a different solver
+To replay submission 7 exactly (seed 11, then the eight decisions the checkpoint search changed):
 
-Recommendations on designing a solver for it, choosing nudges, how long to run it and how to
-check a result are in [`docs/handoff/checkpoint-search.md`](../docs/handoff/checkpoint-search.md).
+```python
+from fleet import rings
+from warehouse import load_worklist
 
-The search knows nothing about lanes, shelves or this layout. A new solver can use it by
-providing eight things (the `Checkpointable` contract in `fleet/checkpoint.py`):
+plan = [
+    (26229, ("nap", 1, 13)),
+    (29444, ("rank", 2)),
+    (30300, ("nap", 3, 2)),
+    (31791, ("rank", 1)),
+    (32185, ("rank", 3)),
+    (32429, ("rank", 1)),
+    (32802, ("rank", 1)),
+    (32817, ("rank", 3)),
+]
+solver = rings.Solver(load_worklist("worklists/BIG_ORDER.txt"), rings.Tuning(seed=11, nudges=tuple(plan)))
+solver.solve()
+open("solutions/rings_33190.txt", "w").write(solver.solution_text())
+```
 
-| | What it must do |
-|---|---|
-| `now` | The timestep the run has reached |
-| `advance(until, give_up_at)` | Run on until `now` reaches `until`, or to the end. Return False if stuck or past `give_up_at` |
-| `finished()`, `score()` | Whether the run is complete, and its score (lower is better) |
-| `snapshot()`, `restore(snapshot)` | Save the whole state; go back to it. One snapshot must survive many restores |
-| `nudge(rng)` | Pick one decision to make differently from now on, apply it, return it |
-| `solution_text()` | The solution file's contents |
+## Rings checkpoint search
 
-and a module-level function that builds a fresh solver from a list of nudges, applying each
-at its timestep (`fleet/improve.py` is the one for this solver, about twenty lines).
-`tests/test_checkpoint.py` shows the whole contract on a toy solver in forty lines.
-
-Three things that matter, learned while building it:
-
-- **The solver must be deterministic**, and stopping at `until` must not change what happens
-  next. Keep the clock on the solver object, not in a local variable of the main loop.
-- **A snapshot must not share anything that changes later.** Our first version saved only
-  the length of the action list and cut it back on restore. That is wrong as soon as a
-  failed attempt has overwritten the tail. `Fleet.snapshot` now freezes the actions so far
-  into chunks that snapshots share. If the new solver keeps `fleet/bookings.py`, it gets
-  `Fleet.snapshot` and `Fleet.restore` as they are.
-- **Check a searched result two ways**: replay its nudge list from scratch and compare the
-  solution text byte for byte, and give the file to the referee. The bug above passed
-  neither.
-
-Nudges are the solver's own business. This solver has four (see `Solver.apply`): a robot
-waits a few timesteps, the next order handed out is the second or third cheapest, refills
-count as due sooner or later for a while, and the sidestep choices are reseeded.
-
+The ring solver meets the checkpoint search's contract: its clock is on the solver, a run can be stopped and carried on, and `snapshot` and `restore` are exact. Its nudges are a robot napping, the next choice being the second-best (which pallet to clear or which corridor end to fill during setup; which order and ring afterwards), and a lap carrying no refill job. `Tuning.setup_only` stops a run when setup is done and scores it by when the last haul ends. `fleet/improve_rings.py` builds a solver from a list of nudges.
