@@ -8,17 +8,17 @@ Issue: sinback/atoms-not-electrons#31. Run: the default solver, score 37,106.
 
 ```bash
 PYTHONPATH=src python3 -m fleet
-PYTHONPATH=src python3 -m fleet.measure solutions/lanes-2222_37106.txt
-PYTHONPATH=src python3 -m fleet.analysis.waiting --compare solutions/lanes-2222_37106.txt
+PYTHONPATH=src python3 -m fleet.analysis.lanes.measure solutions/lanes-2222_37106.txt
+PYTHONPATH=src python3 -m fleet.analysis.lanes.waiting --compare solutions/lanes-2222_37106.txt
 ```
 
 The first command writes the 37,106 solution. The third runs the solver again with its skip log on and checks that the run wrote exactly the same bytes. It then replays the file for the pickers (robots 0 to 3) and blames each idle timestep and each backtracking move on a pallet. Each takes about 20 seconds. All the numbers below come from the third command's output, which is copied in full at the end, or from arithmetic on it that is shown.
 
-`fleet.measure` reports, per order: idle 3.1, of which backtracking 4.1. The issue estimated about 3 and about 6. The 6 is an older figure (the fleet README's history table gives 6.9 for an earlier version).
+`fleet.analysis.lanes.measure` reports, per order: idle 3.1, of which backtracking 4.1. The issue estimated about 3 and about 6. The 6 is an older figure (the fleet README's history table gives 6.9 for an earlier version).
 
 ## Method
 
-**The log.** `Solver.skip_log` (in `fleet/lanes.py`, off by default) records every stop a picker skips, as (timestep, robot, pallet, reason):
+**The log.** `Solver.logs.skips` (in `fleet/lanes.py`, off by default) records every stop a picker skips, as (timestep, robot, pallet, reason):
 
 - **empty**: the pallet's stock is used up (`_next_stop`), or a wall pallet is short (`_wall_picks`);
 - **away**: the pallet is docked to the runner, about to be, or not yet back in its slot;
@@ -26,7 +26,7 @@ The first command writes the 37,106 solution. The third runs the solver again wi
 
 Recording appends to a list and changes nothing else. `--compare` checks this byte for byte, and `tests/test_fleet.py` now runs the pinned 37,106 test with the log on.
 
-**Counting.** Idle timesteps and backtracking moves are counted exactly as `fleet.measure` counts them, and the script checks that its totals equal `measure`'s.
+**Counting.** Idle timesteps and backtracking moves are counted exactly as `fleet.analysis.lanes.measure` counts them, and the script checks that its totals equal `measure`'s.
 
 - Idle: a timestep with no action, after the picker's first pick and up to its last fulfill. The 343 idle timesteps after a picker's last fulfill are not counted, as in `measure`.
 - Backtracking: per order, `measure` takes the moves along the lane minus the spread of the cells reached. The script finds the individual moves that make up that difference: each along-move that doesn't widen the order's range. They come in three kinds:
@@ -117,8 +117,8 @@ The waiting grows as the run goes on. The second half has 1,849 of the 2,724 idl
 ## Is it concentrated enough to fix with a few pallets?
 
 **For backtracking, the pallets are few but the cause isn't the pallets.** Six pallets cause half of it and fifteen cause 80%; by SKU, four SKUs cause half. Those pallets hold the busiest SKUs at the lane ends, and what sends pickers back for them is mostly a booked standing cell, often booked by the runner. Moving the pallets would probably move the conflict with them, and duplicating them isn't free: the layout already uses all 240 pallets (fleet README). We did not test this. If anything, the target is where the runner stands and enters a lane, not where the pallets are. **Idle time is less concentrated.** Ten pallets cause half of it and 31 cause 80%, and half of it is planned waiting in routes, which no pallet move obviously removes. The one clear single target is the wall pallet for SKU 34 (11.5% of idle time). **The prize is small either way.** Idle plus real backtracking is 2,724 + 2,791 = 5,515 picker-timesteps, or about 1,379 per picker: 3.7% of 37,106, and that is only if every one of them came off the end of the run. That fits the README's view that walking, not waiting, is the largest cost left. Two sanity checks:
-- `fleet.measure`'s backtracking line overstates the true figure by one move per order.
-- The numbers above are for one run, seed 471. The seed analysis ([`01-what-makes-a-good-seed.md`](01-what-makes-a-good-seed.md)) found that over 100 seeds, backtracking and idle waits are what most separate good runs from bad ones. So the causes measured here are the ones that vary, but a pallet ranked here may well not rank in another seed's run. That analysis uses `fleet.measure`'s backtracking figure, whose extra move per order is the same in every run, so its comparisons between seeds still hold.
+- `fleet.analysis.lanes.measure`'s backtracking line overstates the true figure by one move per order.
+- The numbers above are for one run, seed 471. The seed analysis ([`01-what-makes-a-good-seed.md`](01-what-makes-a-good-seed.md)) found that over 100 seeds, backtracking and idle waits are what most separate good runs from bad ones. So the causes measured here are the ones that vary, but a pallet ranked here may well not rank in another seed's run. That analysis uses `fleet.analysis.lanes.measure`'s backtracking figure, whose extra move per order is the same in every run, so its comparisons between seeds still hold.
 
 ## Full output of the analysis
 
@@ -126,7 +126,7 @@ The waiting grows as the run goes on. The second half has 1,849 of the 2,724 idl
 score 37106; 940 skip events logged; solution -> solutions/waiting-analysis.txt
 identical to solutions/lanes-2222_37106.txt: True
 
-fleet.measure: 888 orders by robots 0-3; idle 2724 (3.07/order)
+lanes.measure: 888 orders by robots 0-3; idle 2724 (3.07/order)
                backtracking 3679 (4.14/order)
 this replay:   idle 2724, backtracking 3679; match: True
                not counted by measure: 343 idle timesteps after a picker's last fulfill

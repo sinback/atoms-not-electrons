@@ -32,7 +32,7 @@ Design for it from the start. It is much easier than retrofitting:
   snapshot captures it.
 - **Keep everything that changes during a run on the solver or the `Fleet`.** No module-level
   state, no caches that a restore would leave stale.
-- **If you keep `fleet/core.py`**, `Fleet.snapshot(now)` and `Fleet.restore(snapshot)` already
+- **If you keep `fleet/bookings.py`**, `Fleet.snapshot(now)` and `Fleet.restore(snapshot)` already
   handle the bookings table, the pallets and the action list. Your solver's own `snapshot`
   can then be a deep copy of its other fields (see `Solver.snapshot` in `fleet/lanes.py`,
   six lines).
@@ -110,7 +110,7 @@ Both caught real bugs on the first day:
 
 ## One more instrument worth copying
 
-`fleet/analysis/paired.py` compares settings on the same seeds and prints each difference
+`fleet/analysis/lanes/paired.py` compares settings on the same seeds and prints each difference
 with its standard error. One run proves nothing: in the lanes solver the seed alone moves
 the score by about 250 either way. And a finding from PR 36 that applies to any new design:
 a setting tuned for the old behaviour can make a new idea look worse than it is, so retune

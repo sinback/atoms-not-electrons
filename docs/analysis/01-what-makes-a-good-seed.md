@@ -5,14 +5,14 @@ Analysis for sinback/atoms-not-electrons#30. The solver on `feat/multi-haul` at 
 ## Reproduce
 
 ```bash
-PYTHONPATH=src python3 -m fleet.analysis.seeds run --workers 4                     # seeds 1-100, about 7 minutes on 4 cores
-PYTHONPATH=src python3 -m fleet.analysis.seeds run --seeds 471 --workers 1 --log solutions/analysis/seed471.jsonl
-PYTHONPATH=src python3 -m fleet.analysis.seeds report --also solutions/analysis/seed471.jsonl
+PYTHONPATH=src python3 -m fleet.analysis.lanes.seeds run --workers 4                     # seeds 1-100, about 7 minutes on 4 cores
+PYTHONPATH=src python3 -m fleet.analysis.lanes.seeds run --seeds 471 --workers 1 --log solutions/analysis/seed471.jsonl
+PYTHONPATH=src python3 -m fleet.analysis.lanes.seeds report --also solutions/analysis/seed471.jsonl
 ```
 
 The first two commands write one JSON line per run to `solutions/analysis/` (git-ignored). The third prints every table below. The tables here are its output, unedited. The second command gives the default seed, 471, its own column for comparison; it is not one of the 100.
 
-Where each measurement comes from: the solver's counters (`refills`, `trip_count`, `floated`); `Solver.fulfil_log`, a record added for this analysis of which robot fulfilled which order from which lane (it is written and never read, and seed 471 still scores 37,106 with it); and `fleet.measure` run on the solution text the solver would write. `fleet.measure` covers only the four pickers, so the "per picker order" rows leave out the runner's orders.
+Where each measurement comes from: the solver's counters (`Solver.stats`: `refills`, `trip_count`, `floated`); `Solver.logs.fulfils`, a record added for this analysis of which robot fulfilled which order from which lane (it is written and never read, and seed 471 still scores 37,106 with it); and `fleet.analysis.lanes.measure` run on the solution text the solver would write. `fleet.analysis.lanes.measure` covers only the four pickers, so the "per picker order" rows leave out the runner's orders.
 
 ## The 100 scores
 
