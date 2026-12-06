@@ -77,8 +77,6 @@ class Rule(Enum):
     DRAGGED_PALLET_HITS_ROBOT = ("dragged-pallet-hits-robot", "G")
     DRAGGED_PALLET_HITS_PALLET = ("dragged-pallet-hits-pallet", "H")
     # Strict-only: the referee accepts these.
-    # TODO: a later PR turns off the no-swaps rule; when it lands, update the SWAP
-    # part of this module's docstring.
     SWAP = ("swap", None)
     SHARED_LANDING = ("shared-landing", None)
     ENTER_LOST_PALLET = ("enter-lost-pallet", None)
