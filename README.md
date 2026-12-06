@@ -93,7 +93,7 @@ AI agents do much of the work in this repo, so the problem statement and its inp
 |---|---|---|---|
 | 1 | Instructions | `CLAUDE.md` | Well-behaved agents, who are told what's protected and why |
 | 2 | Permission rules + PreToolUse hook | `.claude/settings.json`, `guardrails/pretooluse.py` | Edit/Write/NotebookEdit on protected paths (checked exactly, after resolving symlinks), plus Bash commands that would write them: redirects, `sed -i`, `rm -r` on a parent directory, globs, `bash -c '...'`, and more. Blocked calls tell the agent why. File tools fail closed if the hook crashes. |
-| 3 | Immutable files | `guardrails/lock.py` (SessionStart hook) | Anything that gets past layer 2, like a script opening the file itself. Uses `chattr +i`, because cloud sessions run as **root**, which ignores `chmod`; falls back to `chmod a-w` elsewhere. |
+| 3 | Immutable files | `guardrails/lock.py` (SessionStart hook), `guardrails/sync.py` (Bash hooks) | Anything that gets past layer 2, like a script opening the file itself. Uses `chattr +i`, because cloud sessions run as **root**, which ignores `chmod`; falls back to `chmod a-w` elsewhere. A lone git sync (`checkout`, `merge`, ...) may update protected files to new pinned content mid-session; they're relocked as soon as it finishes. See `.claude/README.md`. |
 | 4 | Checksum test | `.github/protected-files.sha256`, `tests/test_protected_files.py`, `ci.yml` | Any change at all, caught locally and in CI |
 | 5 | Required PR check | `.github/workflows/protected-files.yml`, `guardrails/pr_check.py` | **Merging.** Fails any PR that modifies, deletes or renames a protected file, or touches the guardrails themselves. |
 
