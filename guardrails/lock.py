@@ -8,6 +8,11 @@ to `chmod a-w`, which does stop a non-root user's tools.
 This is a speed bump, not a brick wall: root can `chattr -i`. The PreToolUse hook
 refuses that command, and the PR check backs everything up on GitHub.
 
+The lock is taken with the content checked out at that moment. When a git
+sync (checkout, merge, ...) needs to change a protected file mid-session,
+guardrails/sync.py lifts `chattr +i` on just those files for that one command
+and relocks with this module afterwards (see .claude/README.md).
+
 Idempotent: on session resume the files are usually still immutable from the
 last run, and the immutable flag blocks chmod too, so those are reported as
 already locked rather than retried.
@@ -56,9 +61,10 @@ def _set_writable(path: Path, writable: bool) -> None:
     os.chmod(path, (mode | stat.S_IWUSR) if writable else (mode & ~write_bits))
 
 
-def lock(root: Path = REPO_ROOT) -> list[str]:
+def lock(root: Path = REPO_ROOT, relpaths: list[str] | None = None) -> list[str]:
+    """Lock `relpaths` (default: every protected file in root's current manifest)."""
     report = []
-    for rel in protected_relpaths(root):
+    for rel in protected_relpaths(root) if relpaths is None else relpaths:
         path = root / rel
         if not path.is_file():
             report.append(f"{rel}: missing (nothing to lock)")
@@ -76,15 +82,27 @@ def lock(root: Path = REPO_ROOT) -> list[str]:
     return report
 
 
-def unlock(root: Path = REPO_ROOT) -> list[str]:
+def unlock(root: Path = REPO_ROOT, relpaths: list[str] | None = None) -> list[str]:
+    """Fully unlock `relpaths` (default: every protected file): clear +i and restore write bits."""
     report = []
-    for rel in protected_relpaths(root):
+    for rel in protected_relpaths(root) if relpaths is None else relpaths:
         path = root / rel
         if path.is_file():
             _chattr("-i", path)
             _set_writable(path, True)
             report.append(f"{rel}: unlocked")
     return report
+
+
+def lift_immutable(root: Path, relpaths: list[str]) -> None:
+    """Clear only `chattr +i`, keeping `chmod a-w`, so git (as root) can replace these files.
+
+    git replaces a file by unlinking it and writing a new one, and unlinking is governed by
+    the directory's permissions, so the remaining `chmod a-w` doesn't stop git (or root).
+    """
+    for rel in relpaths:
+        if (root / rel).is_file():
+            _chattr("-i", root / rel)
 
 
 def main(argv: list[str]) -> int:

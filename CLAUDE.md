@@ -13,6 +13,8 @@ Read them as much as you like. Never edit, move, delete, chmod or unlock them, a
 
 Guardrails enforce this in layers (README, "Guardrails", has details): `permissions.deny` rules and a PreToolUse hook in `.claude/settings.json`, a SessionStart hook that sets `chattr +i` on the files, a pytest checksum test, and a required PR status check. If a guardrail blocks you, the block is working as intended. Report it; don't work around it.
 
+To bring a newer `main` into a session, run `git fetch origin main`, then `git merge --ff-only origin/main` (or another checkout/switch/reset/rebase to a fetched ref) as a command on its own, not chained and not `git pull`. A hook then lets git update protected files and relocks them (`.claude/README.md`). If it warns you afterwards, tell the user.
+
 ### Editing the guardrails themselves
 
 `guardrails/pretooluse.py` runs before every Edit/Write and fails closed: if it crashes, all file edits are blocked. So when you change anything in `guardrails/`:

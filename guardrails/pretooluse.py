@@ -8,8 +8,8 @@ for file tools via `onFailure: "block"` in .claude/settings.json.
 File tools (Edit/Write/MultiEdit/NotebookEdit) are checked exactly, by
 resolved path. Bash is checked heuristically: we tokenize the command and
 look for writes aimed at a protected file (redirects, in-place editors,
-rm/mv/chmod/chattr/..., copy destinations, git checkout/restore, and the
-lock script's --unlock). A determined agent can still get around a
+rm/mv/chmod/chattr/..., copy destinations, git checkout/restore, the lock
+script's --unlock, and running the sync hook by hand). A determined agent can still get around a
 heuristic, e.g. with `python -c "open(...)"`; that's what the immutable-file
 lock and the PR check are for. This layer catches mistakes early and
 explains why they're blocked.
@@ -182,7 +182,7 @@ def _is_separator(token: str) -> bool:
     return bool(token) and set(token) <= set(";&|()\n")
 
 
-def _segments(command: str) -> Iterator[list[str]]:
+def segments(command: str) -> Iterator[list[str]]:
     """Split a shell command into simple-command token lists (one per pipeline stage, line, etc.).
 
     The whole command is tokenized at once, so quoted strings may span lines
@@ -281,18 +281,23 @@ def _bash_violation(tokens: list[str], prot: Protected, depth: int = 0) -> str |
                 return f"`git {sub}` on {hits[0]!r}"
     if "--unlock" in args and any("guardrails" in w and "lock" in w for w in words):
         return "unlocking the protected-file lock"
+    if head.startswith("python") and any(
+        w == "guardrails.sync" or w.replace(os.sep, "/").endswith("guardrails/sync.py") for w in args
+    ):
+        # Only the hook runner may call it: fed a forged event, it would lift the lock.
+        return "running the git-sync unlock hook by hand"
     return None
 
 
 def _bash_command_violation(command: str, prot: Protected, depth: int = 0) -> str | None:
     try:
-        segments = list(_segments(command))
+        parts = list(segments(command))
     except ValueError:
         # Unparseable (e.g. unbalanced quotes). Fail closed, but only if it mentions a protected file.
         if any(b in command for b in prot.basenames):
             return "an unparseable command that mentions a protected file"
         return None
-    for tokens in segments:
+    for tokens in parts:
         if (why := _bash_violation(tokens, prot, depth)) is not None:
             return why
     return None

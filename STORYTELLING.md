@@ -949,3 +949,20 @@ PR #18 added 44 generated pictures and a test file that was far easier to check 
 The marking lives in one checked-in file, `.github/review-map.toml`, and tools render it: a small script sorts a PR's changed files into the tiers, and a workflow keeps one sticky comment up to date. Tests check the real map against the repository, so a renamed file can't leave it stale.
 
 We left out Reviewable and Graphite: they would read this marking, not replace it, and they are a bigger ask of the team.
+
+## Letting a git sync through the lock (#17)
+
+The session lock froze protected files with whatever they held at session start, so once `main` gained a new pin, a running session couldn't check it out. It went wrong more quietly than we expected. Testing as root, we saw `git checkout` print "unable to unlink old" and still exit 0: it moved HEAD and left the old file behind, looking like a local edit.
+
+sinback chose the design: lift `chattr +i` only around a git sync, then relock afterwards. We kept the window as narrow as we could:
+
+- It opens only for a git command that runs on its own.
+- Only the protected files that differ between HEAD and the target are unlocked, which is usually none.
+- The relock hook warns if any protected content never appeared on `origin/main`.
+
+Reading Claude Code's hooks docs, rather than relying on memory, changed the design twice:
+
+- **No post-tool event fires after a permission denial or an Esc.** So every Bash `PreToolUse` relocks first, to clean up after a sync that never got its post-tool event.
+- **`settings.json` is strict JSON.** The hook notes went into `.claude/README.md` instead.
+
+One race is left: a tool call running in parallel with the sync could write a protected file while it's unlocked. Like a team would, we wrote it down (a comment in `guardrails/sync.py`, plus backlog issue #54) rather than build around it now.
