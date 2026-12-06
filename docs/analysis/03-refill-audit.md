@@ -8,8 +8,8 @@ Issue: sinback/atoms-not-electrons#32. Run: the default tuning, score **37,106**
 
 ```bash
 PYTHONPATH=src python3 -m fleet                                                      # 37106 timesteps, 271 refills in 123 trips, ...
-PYTHONPATH=src python3 -m fleet.analysis.refill_audit --solution solutions/refill_audit.txt   # every table below except the last
-PYTHONPATH=src python3 -m fleet.analysis.refill_audit --sweep                        # the last table (35 runs, about 3 minutes on 4 cores)
+PYTHONPATH=src python3 -m fleet.analysis.lanes.refill_audit --solution solutions/refill_audit.txt   # every table below except the last
+PYTHONPATH=src python3 -m fleet.analysis.lanes.refill_audit --sweep                        # the last table (35 runs, about 3 minutes on 4 cores)
 ```
 
 The stock logged for each pallet is cross-checked independently: capacity minus the `pick` lines at its slot since it last came back equals the logged stock for **all 271 refills** (the script's last line).

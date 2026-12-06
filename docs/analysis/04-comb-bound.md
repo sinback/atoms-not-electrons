@@ -1,8 +1,10 @@
 # A bound on a different layout: the comb
 
 sinback asked for a solver design that throws the lanes out, and then for a doctored bound on
-the one that looked best. This is that bound. The tool is `fleet/analysis/comb_toy.py`; every
+the one that looked best. This is that bound. The tool is [`fleet/analysis/comb_toy.py`](https://github.com/sinback/atoms-not-electrons/blob/07cd72ad21d8cc0d07493e723b12db901606eb46/fleet/analysis/comb_toy.py); every
 number below is from running it, and the doctored runs were accepted by the vendored referee.
+
+The toy isn't on `main`: like the other bounds on ideas we didn't build, it stays on `feat/multi-haul`. To rerun it, check out that commit first (`git checkout 07cd72a`), then:
 
 ```bash
 PYTHONPATH=src python3 -m fleet.analysis.comb_toy --out OUT            # no refills, no setup

@@ -5,9 +5,9 @@ Analysis for sinback/atoms-not-electrons#30. The solver on `feat/multi-haul` at 
 ## Reproduce
 
 ```bash
-PYTHONPATH=src python3 -m fleet.analysis.seeds run --workers 4                     # seeds 1-100, about 7 minutes on 4 cores
-PYTHONPATH=src python3 -m fleet.analysis.seeds run --seeds 471 --workers 1 --log solutions/analysis/seed471.jsonl
-PYTHONPATH=src python3 -m fleet.analysis.seeds report --also solutions/analysis/seed471.jsonl
+PYTHONPATH=src python3 -m fleet.analysis.lanes.seeds run --workers 4                     # seeds 1-100, about 7 minutes on 4 cores
+PYTHONPATH=src python3 -m fleet.analysis.lanes.seeds run --seeds 471 --workers 1 --log solutions/analysis/seed471.jsonl
+PYTHONPATH=src python3 -m fleet.analysis.lanes.seeds report --also solutions/analysis/seed471.jsonl
 ```
 
 The first two commands write one JSON line per run to `solutions/analysis/` (git-ignored). The third prints every table below. The tables here are its output, unedited. The second command gives the default seed, 471, its own column for comparison; it is not one of the 100.

@@ -111,11 +111,11 @@ letting a robot hold more than one order at a time.
 ## Instruments that exist
 
 - `fleet.measure`: per-order time by kind, from a solution file.
-- `fleet/analysis/seeds.py`, `waiting.py`, `refill_audit.py`: the three studies, re-runnable.
+- `fleet/analysis/lanes/seeds.py`, `waiting.py`, `refill_audit.py`: the three studies, re-runnable.
   The solver keeps `fulfil_log`, `skip_log` and `refill_log` for them.
-- `fleet/analysis/paired.py`: runs a baseline tuning and any number of variants on the
+- `fleet/analysis/lanes/paired.py`: runs a baseline tuning and any number of variants on the
   same seeds and prints each difference with its standard error.
-  `PYTHONPATH=src python3 -m fleet.analysis.paired '{}' '{"wait_for_cell": 0}' --seeds 16`.
+  `PYTHONPATH=src python3 -m fleet.analysis.lanes.paired '{}' '{"wait_for_cell": 0}' --seeds 16`.
   **Never judge a change on one run.** Sixteen seeds resolve about 100 timesteps; 48
   resolve about 40. A new idea goes in as a `Tuning` field, off by default, so it can be
   compared this way.
