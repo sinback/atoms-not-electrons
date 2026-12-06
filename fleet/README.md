@@ -142,3 +142,37 @@ Nudges are the solver's own business. This solver has four (see `Solver.apply`):
 waits a few timesteps, the next order handed out is the second or third cheapest, refills
 count as due sooner or later for a while, and the sidestep choices are reseeded.
 
+
+## Rings (`fleet/rings.py`)
+
+A different layout, built after the lanes: two rings of pallets side by side, which every robot walks the same way round, one lap per order. **Submission 7 scored 33,190** with it. Its module docstring says how it works; `STORYTELLING.md`, milestone 7 onwards, says how it got there. The solver was first built for one ring; that version, and the experiments around it, stay on the `feat/rings` branch.
+
+```bash
+PYTHONPATH=src python3 -m fleet.rings [--seed N]                                        # a whole run from the real Big Order
+PYTHONPATH=src python3 -m fleet.analysis.rings.paired --real --seeds 24 '{}'              # mean, spread and best seed
+PYTHONPATH=src python3 -m fleet.improve_rings --seed N --minutes 10 --rounds 2          # checkpoint search
+PYTHONPATH=src python3 -m fleet.improve_rings --setup-only --minutes 3 --rounds 2       # the same, setup alone
+```
+
+To replay submission 7 exactly (seed 11, then the eight decisions the checkpoint search changed):
+
+```python
+from fleet import rings
+from warehouse import load_worklist
+
+plan = [
+    (26229, ("nap", 1, 13)),
+    (29444, ("rank", 2)),
+    (30300, ("nap", 3, 2)),
+    (31791, ("rank", 1)),
+    (32185, ("rank", 3)),
+    (32429, ("rank", 1)),
+    (32802, ("rank", 1)),
+    (32817, ("rank", 3)),
+]
+solver = rings.Solver(load_worklist("worklists/BIG_ORDER.txt"), rings.Tuning(seed=11, nudges=tuple(plan)))
+solver.solve()
+open("solutions/rings_33190.txt", "w").write(solver.solution_text())
+```
+
+The ring solver meets the checkpoint search's contract (`fleet/checkpoint.py`): its clock is on the solver, a run can be stopped and carried on, `snapshot` and `restore` are exact, and its nudges are a robot napping, the next choice being the second-best (which pallet to clear or which corridor end to fill during setup; which order and ring afterwards), and a lap carrying no refill job. `Tuning.setup_only` stops a run when setup is done and scores it by when the last haul ends.
