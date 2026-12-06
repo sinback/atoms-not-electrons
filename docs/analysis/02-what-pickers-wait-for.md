@@ -9,7 +9,7 @@ Issue: sinback/atoms-not-electrons#31. Run: the default solver, score 37,106.
 ```bash
 PYTHONPATH=src python3 -m fleet
 PYTHONPATH=src python3 -m fleet.measure solutions/lanes-2222_37106.txt
-PYTHONPATH=src python3 -m fleet.analysis.waiting --compare solutions/lanes-2222_37106.txt
+PYTHONPATH=src python3 -m fleet.analysis.lanes.waiting --compare solutions/lanes-2222_37106.txt
 ```
 
 The first command writes the 37,106 solution. The third runs the solver again with its skip log on and checks that the run wrote exactly the same bytes. It then replays the file for the pickers (robots 0 to 3) and blames each idle timestep and each backtracking move on a pallet. Each takes about 20 seconds. All the numbers below come from the third command's output, which is copied in full at the end, or from arithmetic on it that is shown.
