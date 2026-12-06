@@ -67,8 +67,9 @@ Every number here was measured; the place to verify it is given.
   (3.2 of it backtracking), switching rows 14.3, corridor 14.7, idle 2.9. Measured at
   36,533 with `python3 -m fleet.analysis.lanes.measure <solution file>`. Picking is fixed by the
   worklist. The lane crossing is near a hard limit for fixed shelves.
-- **The seed alone moves the score by about ±250** (range roughly 36,300 to 37,500 over
-  the seeds we tried). The seed changes nothing but which order goes where. That spread is
+- **The seed alone moves the score by hundreds** (range roughly 36,300 to 37,500 over
+  the seeds we tried; for scale, `docs/analysis/01-what-makes-a-good-seed.md` measured a
+  standard deviation of 226 over 100 seeds, at an earlier tuning). The seed changes nothing but which order goes where. That spread is
   direct evidence that order choice matters at the 1 to 3% level, and that we find good
   orderings only by luck. `docs/analysis/01-what-makes-a-good-seed.md` studied 100 seeds:
   good ones differ in backtracking and idle time, in how ragged the finish is (a picker

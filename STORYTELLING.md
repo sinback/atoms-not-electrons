@@ -772,7 +772,7 @@ Floor driving is about 6,650 robot-timesteps in all. The surprise: 37 of the 117
 
 **The pretend refill row.** The analogy that made it click: before designing a carpool to the grocery store, ask how much time you'd save if the store moved next door. `Tuning.refill_y` ([on `feat/rings`](https://github.com/sinback/atoms-not-electrons/commit/90d72cbc07dac49400b56feee8ef5fb789e54f76), not on `main`; default 39) makes the planner refill at a row nearer the shelf. Everything else stays real. The solutions it writes are not legal, and only the solver's own score is read. That bounds every "fewer or shorter floor drives" idea at once. Sixteen paired seeds (100–115, `fleet.analysis.lanes.paired`), in clock timesteps:
 
-| Refill row | Drive per trip, about | Mean | Change |
+| Refill row | Drive per trip, about | Mean | Change (± standard error) |
 |---|---|---|---|
 | y=39 (real) | 53 | 36,410 | |
 | y=30 | 35 | 35,927 | −484 (±74), 16 of 16 better |
@@ -780,7 +780,7 @@ Floor driving is about 6,650 robot-timesteps in all. The surprise: 37 of the 117
 
 **The curve bent, and most of the bend was ours.** Shortening the drive saves robot time in a straight line, so −484 at y=30 predicted about −1,025 at y=20, not −695. Two explanations mattered for the other refill agent. If freed time is worth less the more of it robot 4 has, refill ideas share one shrinking pool and don't add up. If instead the tuning still assumed long trips, the bend is an artifact. We tested the second: a grid of `urgent` × `companion_below` at y=20 on 8 seeds (200–207), then the three best settings on 16 fresh seeds at both y=20 and y=39:
 
-| Setting | At y=20 | At y=39 |
+| Setting | At y=20, change (± standard error) | At y=39, change (± standard error) |
 |---|---|---|
 | `urgent` 0.0162, `companion_below` 0.65 | −485 (±50), 16 of 16 | +380 (±74), 2 of 16 |
 | `urgent` 0.0162, `companion_below` 0.25 | −449 (±28), 16 of 16 | +317 (±74), 2 of 16 |
@@ -880,7 +880,7 @@ A robot in a ring corridor has a column of slots on each side of it. So it can d
 
 This is the kind of thing sinback meant by tuning the layout for picking first and letting setup use whatever freedom is left: the column choice costs picking nothing.
 
-The whole run from the real worklist is **34,189**, referee-checked, no head-on swaps. That is one run. On 32 seeds with setup already done, the solver's scores have a standard deviation of about 140, so differences under a hundred or so mean nothing from single runs. The same 32 seeds put the singles at the top of the gap 61 ahead of all singles in ring A, with a standard error of 35: weak evidence of a small gain, not the "balanced the rings" result this entry first suggested.
+The whole run from the real worklist is **34,189**, referee-checked, no head-on swaps. That is one run. On 32 seeds with setup already done, the solver's scores have a standard deviation of about 140. Two single runs then differ by about 140 × √2 ≈ 200 from seed noise alone, so a difference of a few hundred between single runs means nothing. The same 32 seeds put the singles at the top of the gap 61 ahead of all singles in ring A, with a standard error of 35: weak evidence of a small gain, not the "balanced the rings" result this entry first suggested.
 
 ### The rings one column closer (mean 33,856 over 24 seeds)
 
