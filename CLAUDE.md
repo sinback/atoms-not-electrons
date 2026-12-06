@@ -54,4 +54,7 @@ Guardrails enforce this in layers (README, "Guardrails", has details): `permissi
   - an import that must follow setup code, like the `sys.path` bootstrap that lets `guardrails/*.py` run as hook scripts (ruff already allows that pattern without a `noqa`)
 
   Write the reason on the same line: `# noqa: E402  # justification: <why>`. `tests/test_lint_policy.py` fails on any unjustified `noqa` for these rules. "The test needed it" or "it was quicker" doesn't count.
+- **Review map** (`.github/review-map.toml`): says which changed files to read closely, which to check through an artifact, and which are generated. Follow it, and when you add or move a file it lists, update the map (`.github/scripts/test_review_map.py` fails on a stale glob).
+  - **Files in the `read-closely` tier get more comments, not fewer.** Reviewers are meant to read them to learn. Treat each one as a classroom for the concept it covers (for a test file, for example: "treat this file as a classroom for differential testing"). Write an explanation of each fixture, helper and test for the benefit of a junior engineer who may not be a pytest wizard yet: what it is, why it exists, and what would go wrong without it. A docstring that only restates the name doesn't count.
+  - Files in the other tiers keep the usual terse style: generated ones are never hand-edited, and `verify-via` ones are checked through their artifact.
 - **STORYTELLING.md:** after each milestone (or a notable lesson), add an entry. Evaluators read it to follow our reasoning.

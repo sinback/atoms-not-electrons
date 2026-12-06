@@ -9,8 +9,8 @@ dependencies = []
 dev = ["pytest>=8", "hypothesis>=6", "pytest-cov>=6", "vulture>=2.14"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = [".", "src"]
+testpaths = ["tests", ".github/scripts"]
+pythonpath = [".", "src", ".github/scripts"]
 addopts = "-ra --strict-markers"
 
 [tool.ruff]

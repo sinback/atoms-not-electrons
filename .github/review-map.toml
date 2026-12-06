@@ -1,0 +1,35 @@
+# Which changed files a reviewer should read, which to check some other way, and which to skip.
+# `.github/scripts/review_map.py` reads this; the review-map workflow posts the result as one sticky
+# comment on each pull request. Several rules may match one file only if they agree on the
+# tier (and, for verify-via, the artifact); otherwise the script raises. A file that matches
+# no rule is reviewed as usual.
+#
+# Globs: `*` matches within one path segment, `**` across segments.
+#
+# Tiers:
+#   generated     nobody reads these. Review the generator and trust CI's freshness check.
+#   verify-via    written by hand (or by an agent) but checked through an artifact. `artifact`
+#                 is the file the reviewer opens instead.
+#   read-closely  everyone should read these, they are written to teach.
+
+[[rule]]
+tier = "generated"
+paths = ["docs/rules/**"]
+why = "Drawn by scripts/draw_rule_scenarios.py. CI reruns the generator and fails if the output differs."
+
+[[rule]]
+tier = "verify-via"
+paths = ["tests/test_sim_rules.py"]
+artifact = "docs/rules/README.md"
+why = "Every scenario is drawn in the pictures, which are quicker to check than the code."
+
+[[rule]]
+tier = "verify-via"
+paths = ["vendor/ti-testbench/original.mjs"]
+artifact = "vendor/ti-testbench/testbench.mjs"
+why = "Verbatim minified third-party code, protected and never edited. Read our readable port instead: testbench.test.mjs proves it behaves identically."
+
+[[rule]]
+tier = "read-closely"
+paths = ["tests/test_sim_differential.py", "tests/test_sim_world.py"]
+why = "Written as a classroom: docstrings teach pytest to a newcomer, so read them and the code."
