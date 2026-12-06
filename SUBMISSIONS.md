@@ -48,7 +48,7 @@ reads the solution file alone and prints two numbers:
 ### Notes on submission 7
 
 - **No head-on swaps.** Traffic in a ring is one-way, so no two robots need to trade places. `fleet.measure` counts 144 follows and 0 swaps, and both of our referee engines accept the file.
-- **It is the third strategy uploaded,** after the lanes and the one-cell lanes. STORYTELLING, from "A comb instead of lanes" to "The number we stop at for now", says how it was reached; `fleet/analysis/ring_seeds.py` gives the solver's spread without the seed choice or the search (mean 33,803 over 64 seeds, standard deviation 148).
+- **It is the third strategy uploaded,** after the lanes and the one-cell lanes. STORYTELLING, from "A comb instead of lanes" to "The number we stop at for now", says how it was reached; `fleet/analysis/rings/paired.py` gives the solver's spread without the seed choice or the search (mean 33,803 over 64 seeds, standard deviation 148).
 - **Two things we mean to tell Tutor Intelligence about it.** One slot in each ring can never be refilled; the Big Order doesn't need it and a longer order list would (STORYTELLING, "Known gap"). And the referee can lose track of a dragged pallet, which we had to plan round (`docs/notes/referee-loses-a-pallet.md`).
 - Uploaded 2026-12-02, the third day of work (30 November, 1 and 2 December). After it, sinback was #15, and doesn't plan to keep checking how the board moves.
 

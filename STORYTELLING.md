@@ -867,7 +867,7 @@ This is written down so that we can say it plainly to Tutor Intelligence. The tw
 
 ### A caution about the numbers in this milestone
 
-Several of the changes above were first reported from one run each, and some of the differences are a few hundred timesteps or less. One run proves nothing at that size: the order the orders are offered in moves a score by hundreds on its own. `fleet/analysis/ring_seeds.py` now runs any two settings on the same seeds and prints the difference with its standard error, and changes are judged by that. Where a figure above has since been checked that way, the checked figure is given alongside.
+Several of the changes above were first reported from one run each, and some of the differences are a few hundred timesteps or less. One run proves nothing at that size: the order the orders are offered in moves a score by hundreds on its own. `fleet/analysis/rings/paired.py` now runs any two settings on the same seeds and prints the difference with its standard error, and changes are judged by that. Where a figure above has since been checked that way, the checked figure is given alongside.
 
 ### Setup for two rings, two pallets a trip (2,430)
 
