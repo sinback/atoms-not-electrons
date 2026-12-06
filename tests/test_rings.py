@@ -74,7 +74,7 @@ def test_a_short_endless_run_passes_the_referee(tmp_path):
     solver = rings.Solver(some_orders(tuning, 25), tuning, rings.lay_out(BIG, tuning))
     solver.solve()
     report = referee_score(solver, tmp_path)
-    assert report["completed"] and report["score"] == solver.done_at, report
+    assert report["completed"] and report["score"] == solver.orders.done_at, report
 
 
 def test_two_rings_refill_there_and_back(tmp_path):
@@ -96,10 +96,10 @@ def test_two_rings_refill_there_and_back(tmp_path):
     solver.solve()
     # (This test once caught two robots planning to move the same pallet: one to refill it,
     # one to set it aside while it reached the enclosed pallet behind.)
-    assert solver.there_and_back > 20 and solver.dug > 0 and solver.mid_lap > 10
-    assert min(solver.stock) >= 0
+    assert solver.stats.there_and_back > 20 and solver.stats.dug > 0 and solver.stats.mid_lap > 10
+    assert min(solver.pallets.stock) >= 0
     report = referee_score(solver, tmp_path)
-    assert report["completed"] and report["score"] == solver.done_at, report
+    assert report["completed"] and report["score"] == solver.orders.done_at, report
 
 
 def test_two_rings_setup_clears_the_rack_under_them(tmp_path):
@@ -109,16 +109,16 @@ def test_two_rings_setup_clears_the_rack_under_them(tmp_path):
     under = [p.id for p in BIG.pallets if rings.in_footprint(solver.lay, tuple(p.position))]
     assert len(under) > 30  # the last rack, down to just below the rings
     solver.solve()
-    assert not solver.jobs
+    assert not solver.setup.jobs
     for p in under:  # each is in a slot or out of the way
         cell = solver.fleet.pallet_cell[p]
         assert cell in solver.lay.slot_sku or not rings.in_footprint(solver.lay, cell)
     report = referee_score(solver, tmp_path)
-    assert report["completed"] and report["score"] == solver.done_at, report
+    assert report["completed"] and report["score"] == solver.orders.done_at, report
     # Nearly every slot was filled two at a time, by a robot with a pallet on each side.
-    assert solver.pairs > 80
+    assert solver.stats.pairs > 80
     wrong_way = sum(
-        solver.nat[solver.pallet_for[cell]] != cell[0] - solver.lay.stand[cell][0]
+        solver.facts.nat[solver.facts.pallet_for[cell]] != cell[0] - solver.lay.stand[cell][0]
         for cell in solver.lay.slot_sku
         if cell not in solver.lay.shared
     )
@@ -131,13 +131,13 @@ def test_setup_from_the_real_start_passes_the_referee(tmp_path):
     tuning = rings.Tuning()
     wl = Worklist(BIG.robots, BIG.sku_capacities, BIG.pallets, BIG.orders[:20])
     solver = rings.Solver(wl, tuning, rings.lay_out(BIG, tuning))
-    assert len(solver.jobs) > 140
+    assert len(solver.setup.jobs) > 140
     solver.solve()
-    assert not solver.jobs and solver.hauled > 140
+    assert not solver.setup.jobs and solver.stats.hauled > 140
     moved = rings.targets(BIG, solver.lay)
-    assert all(solver.fleet.pallet_cell[p] == cell for p, cell in moved.items() if p in solver.place)
+    assert all(solver.fleet.pallet_cell[p] == cell for p, cell in moved.items() if p in solver.pallets.place)
     report = referee_score(solver, tmp_path)
-    assert report["completed"] and report["score"] == solver.done_at, report
+    assert report["completed"] and report["score"] == solver.orders.done_at, report
 
 
 def test_no_single_pallet_sku_that_runs_out_stands_in_an_enclosed_column():
@@ -241,16 +241,16 @@ def test_a_nudge_changes_the_run_and_a_solver_built_with_it_reproduces_it(nudge,
     replay.solve()
     assert replay.solution_text() == nudged.solution_text()
     report = referee_score(replay, tmp_path)
-    assert report["completed"] and report["score"] == replay.done_at, report
+    assert report["completed"] and report["score"] == replay.orders.done_at, report
 
 
 def test_setup_only_stops_when_the_last_haul_is_planned_and_scores_when_it_ends():
     tuning = rings.Tuning(rings=2, setup_only=True)
     solver = small(tuning, orders=5, staged=False)
     solver.solve()
-    assert solver.finished() and not solver.jobs
-    assert solver.fulfilled == 0
-    assert solver.score() == solver.setup_done_at > 1000
+    assert solver.finished() and not solver.setup.jobs
+    assert solver.orders.fulfilled == 0
+    assert solver.score() == solver.setup.setup_done_at > 1000
 
 
 def test_the_checkpoint_search_runs_on_a_ring_solver_and_its_plan_replays():
@@ -274,9 +274,9 @@ def test_a_two_cell_gap_takes_two_singles_and_still_passes_the_referee(tmp_path)
     wl = Worklist(wl.robots, caps, wl.pallets, wl.orders[:150])
     solver = rings.Solver(wl, tuning, lay)
     solver.solve()
-    assert solver.there_and_back > 20
+    assert solver.stats.there_and_back > 20
     report = referee_score(solver, tmp_path)
-    assert report["completed"] and report["score"] == solver.done_at, report
+    assert report["completed"] and report["score"] == solver.orders.done_at, report
 
 
 def test_a_three_cell_gap_takes_four_singles_and_still_passes_the_referee(tmp_path):
@@ -290,7 +290,7 @@ def test_a_three_cell_gap_takes_four_singles_and_still_passes_the_referee(tmp_pa
     solver = rings.Solver(wl, tuning, lay)
     solver.solve()
     report = referee_score(solver, tmp_path)
-    assert report["completed"] and report["score"] == solver.done_at, report
+    assert report["completed"] and report["score"] == solver.orders.done_at, report
 
 
 def test_a_staged_worklist_needs_the_real_layout():
@@ -298,7 +298,7 @@ def test_a_staged_worklist_needs_the_real_layout():
     no longer shows. Given the real layout, a staged solver has nothing to haul."""
     tuning = rings.Tuning(rings=2)
     lay = rings.lay_out(BIG, tuning)
-    assert not rings.Solver(rings.staged(BIG, tuning), tuning, lay).jobs
+    assert not rings.Solver(rings.staged(BIG, tuning), tuning, lay).setup.jobs
 
 
 def test_rings_one_column_east_set_up_and_pass_the_referee(tmp_path):
@@ -312,9 +312,9 @@ def test_rings_one_column_east_set_up_and_pass_the_referee(tmp_path):
     wl = Worklist(BIG.robots, BIG.sku_capacities, BIG.pallets, BIG.orders[:10])
     solver = rings.Solver(wl, tuning, lay)
     solver.solve()
-    assert not solver.jobs
+    assert not solver.setup.jobs
     report = referee_score(solver, tmp_path)
-    assert report["completed"] and report["score"] == solver.done_at, report
+    assert report["completed"] and report["score"] == solver.orders.done_at, report
 
 
 def test_rings_one_column_west_of_the_default_still_set_up(tmp_path):
@@ -327,4 +327,4 @@ def test_rings_one_column_west_of_the_default_still_set_up(tmp_path):
     solver = rings.Solver(wl, tuning, lay)
     solver.solve()
     report = referee_score(solver, tmp_path)
-    assert report["completed"] and report["score"] == solver.done_at, report
+    assert report["completed"] and report["score"] == solver.orders.done_at, report
